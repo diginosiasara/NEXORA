@@ -1,0 +1,37 @@
+-- Registro de multimedia (rutas relativas a content/). Asigna course_id cuando confirmes a qué unidad pertenece cada recurso.
+set define off
+insert into nx_media(media_type,title,file_path) values ('AUDIO','Audio 1','content/multimedia/1.mp3');
+insert into nx_media(media_type,title,file_path) values ('AUDIO','Audio 4','content/multimedia/4.mp3');
+insert into nx_media(media_type,title,file_path) values ('AUDIO','Audio 5','content/multimedia/5.mp3');
+insert into nx_media(media_type,title,file_path) values ('VIDEO','Video 1','content/multimedia/1.mp4');
+insert into nx_media(media_type,title,file_path) values ('VIDEO','Video 2','content/multimedia/2.mp4');
+insert into nx_media(media_type,title,file_path) values ('VIDEO','Video 3','content/multimedia/3.mp4');
+insert into nx_media(media_type,title,file_path) values ('VIDEO','Video 4','content/multimedia/4.mp4');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 1','content/multimedia/1.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 2','content/multimedia/2.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 3','content/multimedia/3.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 4','content/multimedia/4.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 5','content/multimedia/5.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 6','content/multimedia/6.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 7','content/multimedia/7.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 8','content/multimedia/8.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 9','content/multimedia/9.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 10','content/multimedia/10.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 11','content/multimedia/11.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 12','content/multimedia/12.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 13','content/multimedia/13.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 14','content/multimedia/14.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 15','content/multimedia/15.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 16','content/multimedia/16.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 17','content/multimedia/17.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 18','content/multimedia/18.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 19','content/multimedia/19.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 20','content/multimedia/20.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 21','content/multimedia/21.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 22','content/multimedia/22.png');
+insert into nx_media(media_type,title,file_path) values ('IMAGE','Image 23','content/multimedia/23.png');
+insert into nx_media(course_id,media_type,title,file_path) values ((select course_id from nx_courses where code='U01'),'PDF','Unidad 01 (PDF completo)','content/courses/Unidad01.pdf');
+insert into nx_media(course_id,media_type,title,file_path) values ((select course_id from nx_courses where code='U02'),'PDF','Unidad 02 (PDF completo)','content/courses/Unidad02.pdf');
+insert into nx_media(course_id,media_type,title,file_path) values ((select course_id from nx_courses where code='U03'),'PDF','Unidad 03 (PDF completo)','content/courses/Unidad03.pdf');
+insert into nx_media(course_id,media_type,title,file_path) values ((select course_id from nx_courses where code='U04'),'PDF','Unidad 04 (PDF completo)','content/courses/Unidad04.pdf');
+commit;

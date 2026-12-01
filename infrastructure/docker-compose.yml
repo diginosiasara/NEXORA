@@ -1,0 +1,24 @@
+# NEXORA · entorno de desarrollo: Oracle Free + ORDS/APEX + Ollama
+services:
+  oracle:
+    image: container-registry.oracle.com/database/free:latest
+    environment:
+      ORACLE_PWD: ${ORACLE_PWD:?define ORACLE_PWD en .env}
+    ports: ["1521:1521"]
+    volumes: [oradata:/opt/oracle/oradata]
+    healthcheck:
+      test: ["CMD", "/opt/oracle/checkDBStatus.sh"]
+      interval: 30s
+      retries: 20
+  ords:
+    image: container-registry.oracle.com/database/ords:latest   # incluye APEX si está instalado en la BD
+    depends_on: { oracle: { condition: service_healthy } }
+    ports: ["8181:8181"]
+    volumes: [ordsconf:/etc/ords/config]
+  ollama:
+    image: ollama/ollama:latest
+    ports: ["11434:11434"]
+    volumes: [ollama:/root/.ollama]
+    # GPU NVIDIA (opcional): descomentar
+    # deploy: { resources: { reservations: { devices: [{ capabilities: [gpu] }] } } }
+volumes: { oradata: {}, ordsconf: {}, ollama: {} }

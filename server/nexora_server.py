@@ -1,0 +1,472 @@
+#!/usr/bin/env python3
+"""NEXORA · Simulador de servidor.
+Equivale funcionalmente a Oracle APEX + ORDS + Oracle DB, con SQLite y sólo la librería estándar de Python:
+modelo nx_* , libro de puntos inmutable, intentos trazables, auditoría, RAG (FTS5) y Ollama opcional."""
+import hashlib, hmac, json, os, re, secrets, sqlite3, threading, time, urllib.request, urllib.error, mimetypes
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs, unquote
+
+HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
+DB = os.environ.get("NEXORA_DB", os.path.join(HERE, "nexora.db"))
+FRONT = os.path.join(ROOT, "frontend", "nexora.html")
+OLLAMA = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+LOCK = threading.Lock()
+SESSION_SECS = 7 * 24 * 3600
+FAILS = {}
+LESSONS = {f'c{i}': len(c['lessons']) for i, c in enumerate(json.load(open(os.path.join(HERE, 'data', 'data.json'), encoding='utf-8'))['courses'], 1)}
+
+SCHEMA = """
+create table nx_users(user_id integer primary key, username text unique, full_name text, email text, pw_hash text, is_active integer default 1, must_change integer default 0, created_at text default current_timestamp);
+create table nx_roles(role_code text primary key);
+create table nx_user_roles(user_id integer, role_code text, primary key(user_id, role_code));
+create table nx_sessions(token_hash text primary key, user_id integer, expires_at integer);
+create table nx_password_resets(token_hash text primary key, user_id integer, expires_at integer, created_by text);
+create table nx_courses(course_id integer primary key, code text unique, title text, description text, emoji text);
+create table nx_wiki_articles(article_id integer primary key, category text, term text unique, emoji text, definition text, example text, fun_fact text);
+create table nx_unit_sections(section_id integer primary key, course_id integer, sort_order integer, title text, content_md text);
+create table nx_knowledge_chunks(chunk_id integer primary key, source_type text, source_ref text, unit_no integer, section_no integer, chunk_text text);
+create virtual table nx_chunks_fts using fts5(chunk_text, tokenize='unicode61 remove_diacritics 2');
+create table nx_lesson_completions(user_id integer, lesson_key text, completed_at text default current_timestamp, primary key(user_id, lesson_key));
+create table nx_section_reads(user_id integer, section_key text, read_at text default current_timestamp, primary key(user_id, section_key));
+create table nx_points_ledger(entry_id integer primary key autoincrement, user_id integer, points integer, reason text, ref text, created_at text default current_timestamp);
+create table nx_attempts(attempt_id integer primary key autoincrement, user_id integer, title text, score integer, total integer, score_pct real, passed text, created_at text default current_timestamp);
+create table nx_learning_events(event_id integer primary key autoincrement, user_id integer, verb text, object_type text, object_id text, result_json text, created_at text default current_timestamp);
+create table nx_audit_log(audit_id integer primary key autoincrement, actor text, action text, entity text, detail text, created_at text default current_timestamp);
+"""
+MIGRATE = ["create table if not exists nx_roles(role_code text primary key)",
+ "create table if not exists nx_user_roles(user_id integer, role_code text, primary key(user_id, role_code))",
+ "create table if not exists nx_sessions(token_hash text primary key, user_id integer, expires_at integer)",
+ "create table if not exists nx_password_resets(token_hash text primary key, user_id integer, expires_at integer, created_by text)"]
+RESET_TABLES = ["nx_lesson_completions", "nx_section_reads", "nx_points_ledger", "nx_attempts", "nx_learning_events", "nx_audit_log"]
+
+def conn():
+    c = sqlite3.connect(DB, check_same_thread=False); c.row_factory = sqlite3.Row; return c
+
+def init_db(reset=False):
+    if reset and os.path.exists(DB): os.remove(DB)
+    if os.path.exists(DB):
+        c = conn()
+        for q in MIGRATE: c.execute(q)
+        cols = [r[1] for r in c.execute("pragma table_info(nx_users)")]
+        for col, ddl in [("email", "text"), ("pw_hash", "text"), ("is_active", "integer default 1"), ("must_change", "integer default 0"), ("created_at", "text")]:
+            if col not in cols: c.execute(f"alter table nx_users add column {col} {ddl}")
+        for r in ("ALUMNO", "DOCENTE", "TUTOR", "ADMIN"): c.execute("insert or ignore into nx_roles values (?)", (r,))
+        c.commit(); c.close(); return False
+    c = conn(); c.executescript(SCHEMA)
+    data = json.load(open(os.path.join(HERE, "data", "data.json"), encoding="utf-8"))
+    units = json.load(open(os.path.join(HERE, "data", "units.json"), encoding="utf-8"))
+    for r in ('ALUMNO', 'DOCENTE', 'TUTOR', 'ADMIN'): c.execute('insert into nx_roles values (?)', (r,))
+    for i, co in enumerate(data["courses"], 1):
+        c.execute("insert into nx_courses(course_id,code,title,description,emoji) values (?,?,?,?,?)", (i, f"U0{i}", co["title"], co["desc"], co["emoji"]))
+    for t in data["wikiTerms"]:
+        c.execute("insert into nx_wiki_articles(category,term,emoji,definition,example,fun_fact) values (?,?,?,?,?,?)", (t["cat"], t["term"], t["emoji"], t["def"], t["example"], t["fact"]))
+        c.execute("insert into nx_knowledge_chunks(source_type,source_ref,chunk_text) values ('WIKI',?,?)", (f"Wiki · {t['term']}", f"{t['term']}: {t['def']} {t['example']}"))
+    for u, secs in enumerate(units, 1):
+        for i, s in enumerate(secs):
+            c.execute("insert into nx_unit_sections(course_id,sort_order,title,content_md) values (?,?,?,?)", (u, i + 1, s["title"], s["md"]))
+            buf = ""
+            def put(txt):
+                c.execute("insert into nx_knowledge_chunks(source_type,source_ref,unit_no,section_no,chunk_text) values ('UNIT',?,?,?,?)", (f"Unidad {u} · {s['title']}", u, i, txt))
+            for p in s["md"].split("\n\n"):
+                buf = (buf + "\n" + p).strip()
+                if len(buf) > 1100: put(buf); buf = ""
+            if len(buf) > 60: put(buf)
+    c.execute("insert into nx_chunks_fts(rowid,chunk_text) select chunk_id,chunk_text from nx_knowledge_chunks")
+    c.commit(); c.close(); return True
+
+# ---------- lógica de negocio (equivale a los paquetes PL/SQL) ----------
+def audit(c, action, entity="", detail="", actor="sistema"):
+    c.execute("insert into nx_audit_log(actor,action,entity,detail) values (?,?,?,?)", (actor, action, entity, detail[:500]))
+def add_points(c, uid, pts, reason, ref=""):  # libro inmutable: nunca se sobrescribe un total
+    c.execute("insert into nx_points_ledger(user_id,points,reason,ref) values (?,?,?,?)", (uid, pts, reason, ref))
+def total(c, uid): return c.execute("select coalesce(sum(points),0) from nx_points_ledger where user_id=?", (uid,)).fetchone()[0]
+def state(c, uid):
+    t = total(c, uid)
+    return {"pts": t, "level": t // 100 + 1,
+            "done": {r[0]: 1 for r in c.execute("select lesson_key from nx_lesson_completions where user_id=?", (uid,))},
+            "read": {r[0]: 1 for r in c.execute("select section_key from nx_section_reads where user_id=?", (uid,))}}
+
+# ---------- usuarios, roles y sesiones ----------
+def hash_pw(pw, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    return salt.hex() + "$" + hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 200_000).hex()
+def check_pw(pw, stored):
+    try:
+        salt, h = stored.split("$"); return hmac.compare_digest(hash_pw(pw, bytes.fromhex(salt)).split("$")[1], h)
+    except Exception: return False
+def check_policy(pw, username=""):
+    if len(pw) < 8: raise ValueError("La contraseña necesita al menos 8 caracteres")
+    if len(pw) > 128: raise ValueError("La contraseña es demasiado larga (máximo 128 caracteres)")
+    if username and pw.lower() == username.lower(): raise ValueError("La contraseña no puede ser igual al usuario")
+def roles_of(c, uid): return [r[0] for r in c.execute("select role_code from nx_user_roles where user_id=?", (uid,))]
+def create_user(c, username, pw, full_name, email="", role="ALUMNO"):
+    if not re.fullmatch(r"[a-z0-9_.-]{3,30}", username): raise ValueError("Usuario: 3-30 caracteres (letras minúsculas, números, . _ -)")
+    check_policy(pw, username)
+    if not (2 <= len(full_name.strip()) <= 80): raise ValueError("Escribe tu nombre (2-80 caracteres)")
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email): raise ValueError("Correo no válido")
+    try: uid = c.execute("insert into nx_users(username,full_name,email,pw_hash) values (?,?,?,?)", (username, full_name.strip(), email, hash_pw(pw))).lastrowid
+    except sqlite3.IntegrityError: raise ValueError("Ese usuario ya existe")
+    c.execute("insert into nx_user_roles values (?,?)", (uid, role)); return uid
+DEFAULT_ADMIN_PW = "Admin*123"
+RESET_TTL = 1800
+ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+OUTBOX = os.environ.get("NEXORA_OUTBOX", os.path.join(HERE, "outbox"))
+def admin_password(): return os.environ.get("NEXORA_ADMIN_PASSWORD") or DEFAULT_ADMIN_PW
+def _flag(pw): return 1 if pw == DEFAULT_ADMIN_PW else 0
+def bootstrap_admin(c):
+    """Primer arranque: crea 'admin' con la contraseña predeterminada (Admin*123 o NEXORA_ADMIN_PASSWORD). Si es la predeterminada, se avisa de cambiarla."""
+    if c.execute("select 1 from nx_user_roles where role_code='ADMIN'").fetchone(): return None
+    pw = admin_password()
+    try: uid = create_user(c, "admin", pw, "Administración", "", "ADMIN")
+    except ValueError: return None
+    c.execute("update nx_users set must_change=? where user_id=?", (_flag(pw), uid)); c.commit(); return pw
+def reset_admin(c):
+    """Restablece (o crea) el administrador 'admin' con la contraseña predeterminada, lo reactiva y cierra sus sesiones."""
+    pw = admin_password(); check_policy(pw, "admin"); r = c.execute("select user_id from nx_users where username='admin'").fetchone()
+    if r:
+        uid = r["user_id"]
+        c.execute("update nx_users set pw_hash=?, is_active=1, must_change=? where user_id=?", (hash_pw(pw), _flag(pw), uid))
+        for t in ("nx_sessions", "nx_user_roles", "nx_password_resets"): c.execute(f"delete from {t} where user_id=?", (uid,))
+        c.execute("insert into nx_user_roles values (?, 'ADMIN')", (uid,))
+    else:
+        uid = create_user(c, "admin", pw, "Administración", "", "ADMIN"); c.execute("update nx_users set must_change=? where user_id=?", (_flag(pw), uid))
+    audit(c, "ADMIN_RESET_PASSWORD", "usuario", str(uid), "consola local"); c.commit(); return pw
+def _sha(x): return hashlib.sha256(x.encode()).hexdigest()
+def issue_reset(c, uid, by):
+    """Código de recuperación de un solo uso (10 caracteres, 30 min). Solo se guarda su hash; un código nuevo anula el anterior."""
+    code = "".join(secrets.choice(ALPHA) for _ in range(10))
+    c.execute("delete from nx_password_resets where user_id=?", (uid,))
+    c.execute("insert into nx_password_resets values (?,?,?,?)", (_sha(code), uid, int(time.time()) + RESET_TTL, by)); return code
+def send_mail(to, subject, body):
+    """Correo simulado (no hay SMTP): se escribe en server/outbox/correos.log y en la consola."""
+    os.makedirs(OUTBOX, exist_ok=True)
+    txt = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] A: {to} · {subject}\n{body}\n" + "-" * 60 + "\n"
+    with open(os.path.join(OUTBOX, "correos.log"), "a", encoding="utf-8") as f: f.write(txt)
+    if os.environ.get("NEXORA_QUIET") != "1": print("  ✉ " + txt.strip().replace("\n", "\n    "))
+def redeem_reset(c, username, code, newpw):
+    r = c.execute("select user_id from nx_users where username=? and is_active=1", (username,)).fetchone()
+    code = re.sub(r"[^A-Za-z0-9]", "", code).upper()
+    if not (r and c.execute("select 1 from nx_password_resets where token_hash=? and user_id=? and expires_at>?", (_sha(code), r["user_id"], int(time.time()))).fetchone()):
+        raise ValueError("Código no válido o caducado")
+    check_policy(newpw, username); uid = r["user_id"]
+    c.execute("update nx_users set pw_hash=?, must_change=0 where user_id=?", (hash_pw(newpw), uid))
+    c.execute("delete from nx_password_resets where user_id=?", (uid,)); c.execute("delete from nx_sessions where user_id=?", (uid,))
+    audit(c, "PASSWORD_RESET_DONE", "usuario", str(uid), username)
+def new_session(c, uid):
+    tok = secrets.token_urlsafe(32)
+    c.execute("insert into nx_sessions values (?,?,?)", (hashlib.sha256(tok.encode()).hexdigest(), uid, int(time.time()) + SESSION_SECS)); return tok
+def reindex_wiki(c, old_term, f):
+    """Mantiene el índice de recuperación (RAG) sincronizado con la wiki."""
+    if old_term is not None:
+        for r in c.execute("select chunk_id from nx_knowledge_chunks where source_type='WIKI' and source_ref=?", (f"Wiki · {old_term}",)).fetchall():
+            c.execute("delete from nx_chunks_fts where rowid=?", (r[0],)); c.execute("delete from nx_knowledge_chunks where chunk_id=?", (r[0],))
+    if f:
+        txt = f"{f['term']}: {f['definition']} {f['example']}"
+        cid = c.execute("insert into nx_knowledge_chunks(source_type,source_ref,chunk_text) values ('WIKI',?,?)", (f"Wiki · {f['term']}", txt)).lastrowid
+        c.execute("insert into nx_chunks_fts(rowid,chunk_text) values (?,?)", (cid, txt))
+def top_role(rs): return "ADMIN" if "ADMIN" in rs else "DOCENTE" if "DOCENTE" in rs else "ALUMNO"
+STOP = set("que como cual cuales para por con los las una uno unos unas del este esta esto son hay entre sobre pero mas muy qué cómo cuál diferencia explica explicame dime".split())
+def norm(s):
+    import unicodedata
+    return "".join(ch for ch in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(ch) != "Mn")
+def retrieve(c, q, k=4):
+    toks = [t for t in re.findall(r"[a-z0-9]{3,}", norm(q)) if t not in STOP and t not in STOP]
+    if not toks: return []
+    match = " OR ".join(t[:6] + "*" for t in dict.fromkeys(toks))
+    try:
+        rows = c.execute("select k.source_ref ref, k.source_type typ, k.unit_no, k.section_no, k.chunk_text txt from nx_chunks_fts f join nx_knowledge_chunks k on k.chunk_id=f.rowid where nx_chunks_fts match ? order by bm25(nx_chunks_fts) limit ?", (match, k)).fetchall()
+    except sqlite3.OperationalError: return []
+    return [dict(r) for r in rows]
+
+_oll = {"t": 0, "model": None}
+def ollama_model():
+    if time.time() - _oll["t"] < 10: return _oll["model"]
+    _oll["t"] = time.time(); _oll["model"] = None
+    try:
+        names = [m["name"] for m in json.load(urllib.request.urlopen(OLLAMA + "/api/tags", timeout=1.5)).get("models", [])]
+        pref = os.environ.get("NEXORA_MODEL")
+        chat = [n for n in names if "embed" not in n]
+        _oll["model"] = pref if pref in names else (chat[0] if chat else None)
+    except Exception: pass
+    return _oll["model"]
+def ollama_chat(q, ctx):
+    m = ollama_model()
+    if not m: return None, None
+    body = {"model": m, "stream": False, "messages": [
+        {"role": "system", "content": "Eres el Tutor de NEXORA. Responde en español claro y breve usando SOLO el contexto dado. Si la respuesta no está en el contexto, responde exactamente: NO_VERIFICADO.\n\nCONTEXTO:\n" + ctx},
+        {"role": "user", "content": q}]}
+    try:
+        r = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        return json.load(urllib.request.urlopen(r, timeout=120))["message"]["content"].strip(), m
+    except Exception: return None, None
+def chat(c, who, q):
+    hits = retrieve(c, q)
+    if not hits:
+        audit(c, "AI_CHAT", "tutor", f"sin contexto ({len(q)} caracteres)", who)
+        return {"answer": "No encuentro esto en el temario, así que no puedo verificarlo.", "sources": [], "engine": "sin-contexto", "verified": False}
+    ctx = "\n\n".join(f"[{h['ref']}] {h['txt']}" for h in hits)
+    ans, model = ollama_chat(q, ctx)
+    if ans and "NO_VERIFICADO" not in ans: engine = "ollama:" + model
+    elif ans: return {"answer": "No encuentro esto en el temario, así que no puedo verificarlo.", "sources": [], "engine": "ollama:" + model, "verified": False}
+    else:
+        ans = hits[0]["txt"][:800] + ("…" if len(hits[0]["txt"]) > 800 else ""); engine = "extractivo (Ollama no disponible)"
+    audit(c, "AI_CHAT", "tutor", f"pregunta de {len(q)} caracteres", who)   # el texto de la pregunta no se guarda
+    return {"answer": ans, "sources": list(dict.fromkeys(h["ref"] for h in hits)), "engine": engine, "verified": True}
+
+ADMIN = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>NEXORA · Admin</title>
+<style>body{font:15px system-ui;margin:0;background:#0b1030;color:#eef}main{max-width:980px;margin:auto;padding:1rem}h1{margin:.2em 0}table{width:100%;border-collapse:collapse;margin:.5rem 0 1.2rem}td,th{border-bottom:1px solid #2a3170;padding:.3rem .5rem;text-align:left;font-size:.9em}.k{display:inline-block;background:#121744;border:1px solid #2a3170;border-radius:12px;padding:.6rem 1rem;margin:.2rem}button,select{background:#7c3aed;color:#fff;border:0;border-radius:8px;padding:.4rem .8rem;cursor:pointer}a{color:#22d3ee}</style>
+<main><h1>NEXORA · Consola del servidor simulado</h1><p><a href="/">← Campus</a></p><div id=o>Cargando…</div></main>
+<script>
+const e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const t=(rows)=>"<table>"+(rows.length?"<tr>"+Object.keys(rows[0]).map(k=>"<th>"+k+"</th>").join("")+"</tr>"+rows.map(r=>"<tr>"+Object.values(r).map(v=>"<td>"+e(v)+"</td>").join("")+"</tr>").join(""):"<tr><td>Sin datos</td></tr>")+"</table>";
+function issue(id){post('/admin/user/reset',{user_id:id}).then(r=>r.json()).then(j=>alert(j.error||('Código de un solo uso para '+j.username+': '+j.code+' — válido '+j.minutes+' minutos. Entrégaselo en persona; no se vuelve a mostrar.')))}
+const post=(p,b)=>fetch("/api"+p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});
+async function load(){const r=await fetch("/api/admin/stats");
+ if(r.status===401||r.status===403){document.getElementById("o").innerHTML="<p>Necesitas iniciar sesión como <b>administrador</b> en el <a href='/'>campus</a>.</p>";return}
+ const s=await r.json(),u=await (await fetch("/api/admin/users")).json();
+ document.getElementById("o").innerHTML=`<div>${Object.entries(s.counts).map(([k,v])=>`<span class=k>${k}<br><b>${v}</b></span>`).join("")}</div>
+<p>Motor IA: <b>${e(s.ai)}</b> · Base de datos: ${e(s.db)}</p>
+<h3>Usuarios</h3><table><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Activo</th><th>Contraseña</th></tr>${u.map(x=>`<tr><td>${e(x.username)}</td><td>${e(x.full_name)}</td><td><select onchange="post('/admin/user/role',{user_id:${x.user_id},role:this.value}).then(load)">${["ALUMNO","DOCENTE","ADMIN"].map(r=>`<option ${r===x.role?"selected":""}>${r}</option>`).join("")}</select></td><td><button onclick="post('/admin/user/active',{user_id:${x.user_id},active:${x.is_active?0:1}}).then(load)">${x.is_active?"Desactivar":"Activar"}</button></td><td><button onclick="issue(${x.user_id})">Código de recuperación</button></td></tr>`).join("")}</table>
+<h3>Libro de puntos</h3>${t(s.ledger)}<h3>Auditoría</h3>${t(s.audit)}<button onclick="if(confirm('¿Borrar progreso, intentos, puntos y auditoría de TODOS?'))post('/admin/reset').then(load)">Reiniciar datos de aprendizaje</button>`}
+load();setInterval(load,8000)</script>"""
+
+class H(BaseHTTPRequestHandler):
+    server_version = "NexoraSim/2.0"
+    def log_message(self, f, *a):
+        if os.environ.get("NEXORA_QUIET") != "1": print("  ·", self.address_string(), f % a)
+    def send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        if not isinstance(body, (bytes, bytearray)): body = (json.dumps(body, ensure_ascii=False) if ctype.startswith("application/json") else body).encode()
+        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store"); self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("X-Frame-Options", "DENY")
+        for k, v in (extra or {}).items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body)
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 100_000: raise ValueError("cuerpo demasiado grande")
+        if n and "application/json" not in (self.headers.get("Content-Type") or ""): raise ValueError("se requiere application/json")
+        return json.loads(self.rfile.read(n) or b"{}")
+    def me(self, c):
+        m = re.search(r"(?:^|;\s*)nx_session=([\w\-]+)", self.headers.get("Cookie") or "")
+        if not m: return None
+        r = c.execute("select u.user_id,u.username,u.full_name,u.must_change from nx_sessions s join nx_users u on u.user_id=s.user_id where s.token_hash=? and s.expires_at>? and u.is_active=1",
+                      (hashlib.sha256(m.group(1).encode()).hexdigest(), int(time.time()))).fetchone()
+        if not r: return None
+        u = dict(r); u["must_change"] = bool(u["must_change"]); u["roles"] = roles_of(c, u["user_id"]); u["role"] = top_role(u["roles"]); return u
+    def need(self, u, *rs):
+        if not u: self.send(401, {"error": "Inicia sesión"}); return False
+        if rs and not set(rs) & set(u["roles"]): self.send(403, {"error": "Permiso insuficiente"}); return False
+        return True
+    def do_GET(self):
+        u = urlparse(self.path); p = u.path; q = parse_qs(u.query)
+        try:
+            if p == "/": return self.send(200, open(FRONT, "rb").read(), "text/html; charset=utf-8")
+            if p == "/admin": return self.send(200, ADMIN, "text/html; charset=utf-8")
+            if p.startswith("/content/"): return self.static(p)
+            if not p.startswith("/api/"): return self.send(404, {"error": "no encontrado"})
+            with LOCK:
+                c = conn()
+                try:
+                    me = self.me(c)
+                    if p == "/api/health": return self.send(200, {"ok": True, "mode": "simulador", "ollama": ollama_model(), "auth": True})
+                    if p == "/api/auth/me": return self.send(200, {"user": me})
+                    if p == "/api/wiki":
+                        term = "%" + q.get("q", [""])[0] + "%"; cat = q.get("cat", [""])[0]
+                        return self.send(200, [dict(r) for r in c.execute("select * from nx_wiki_articles where (term like ? or definition like ?) and (?='' or category=?)", (term, term, cat, cat))])
+                    if p == "/api/search": return self.send(200, retrieve(c, q.get("q", [""])[0], 6))
+                    if not self.need(me): return
+                    if p == "/api/state": return self.send(200, state(c, me["user_id"]))
+                    if p == "/api/me/export":
+                        uid = me["user_id"]; out = {"usuario": {k: me[k] for k in ("username", "full_name", "roles")}}
+                        for t, col in [("nx_lesson_completions", "user_id"), ("nx_section_reads", "user_id"), ("nx_points_ledger", "user_id"), ("nx_attempts", "user_id"), ("nx_learning_events", "user_id")]:
+                            out[t] = [dict(r) for r in c.execute(f"select * from {t} where {col}=?", (uid,))]
+                        audit(c, "EXPORT_DATA", "usuario", "", me["username"]); c.commit()
+                        return self.send(200, out, extra={"Content-Disposition": "attachment; filename=mis-datos-nexora.json"})
+                    if p == "/api/teacher/overview":
+                        if not self.need(me, "DOCENTE", "ADMIN"): return
+                        studs = []
+                        for r in c.execute("select u.user_id,u.username,u.full_name from nx_users u join nx_user_roles r on r.user_id=u.user_id and r.role_code='ALUMNO' where u.is_active=1 order by u.full_name"):
+                            uid = r["user_id"]; st = state(c, uid)
+                            a = c.execute("select count(*), round(avg(score_pct),1) from nx_attempts where user_id=?", (uid,)).fetchone()
+                            last = c.execute("select max(created_at) from nx_points_ledger where user_id=?", (uid,)).fetchone()[0]
+                            studs.append({"username": r["username"], "name": r["full_name"], "pts": st["pts"], "lessons": len(st["done"]), "sections": len(st["read"]), "quizzes": a[0], "avg": a[1], "last": last})
+                        n = max(len(studs), 1); courses = []
+                        for k, tot in LESSONS.items():
+                            done = c.execute("select count(*) from nx_lesson_completions where lesson_key like ?", (k + ":%",)).fetchone()[0]
+                            courses.append({"course": k, "title": c.execute("select title from nx_courses where code=?", ("U0" + k[1:],)).fetchone()[0], "pct": round(100 * done / (n * tot)) if studs else 0})
+                        qs = c.execute("select count(*), round(avg(score_pct),1), round(100.0*avg(passed='Y')) from nx_attempts").fetchone()
+                        audit(c, "TEACHER_VIEW", "overview", "", me["username"]); c.commit()
+                        return self.send(200, {"students": studs, "courses": courses, "quiz": {"attempts": qs[0], "avg": qs[1], "pass_rate": qs[2]}})
+                    if p in ("/api/admin/stats", "/api/admin/users"):
+                        if not self.need(me, "ADMIN"): return
+                        if p == "/api/admin/users":
+                            return self.send(200, [{**dict(r), "role": top_role(roles_of(c, r["user_id"]))} for r in c.execute("select user_id,username,full_name,is_active from nx_users order by user_id")])
+                        tabs = ["nx_users", "nx_courses", "nx_wiki_articles", "nx_unit_sections", "nx_knowledge_chunks", "nx_lesson_completions", "nx_points_ledger", "nx_attempts", "nx_learning_events", "nx_audit_log"]
+                        return self.send(200, {"counts": {t: c.execute(f"select count(*) from {t}").fetchone()[0] for t in tabs},
+                            "ledger": [dict(r) for r in c.execute("select entry_id,user_id,points,reason,ref,created_at from nx_points_ledger order by entry_id desc limit 15")],
+                            "audit": [dict(r) for r in c.execute("select actor,action,entity,detail,created_at from nx_audit_log order by audit_id desc limit 15")],
+                            "ai": ollama_model() or "extractivo (Ollama no detectado en " + OLLAMA + ")", "db": DB})
+                finally: c.close()
+            return self.send(404, {"error": "no encontrado"})
+        except Exception as e: return self.send(500, {"error": str(e)})
+    def static(self, p):
+        rel = unquote(p[len("/content/"):]); base = os.path.realpath(os.path.join(ROOT, "content")); full = os.path.realpath(os.path.join(base, rel))
+        if not full.startswith(base + os.sep) or not os.path.isfile(full): return self.send(404, {"error": "no encontrado"})
+        size = os.path.getsize(full); ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        start, end, code = 0, size - 1, 200; rg = self.headers.get("Range")
+        if rg and (m := re.match(r"bytes=(\d*)-(\d*)", rg)):
+            start = int(m.group(1) or 0); end = min(int(m.group(2)) if m.group(2) else size - 1, size - 1); code = 206
+        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Length", str(end - start + 1))
+        if code == 206: self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        with open(full, "rb") as f:
+            f.seek(start); left = end - start + 1
+            while left > 0:
+                b = f.read(min(65536, left))
+                if not b: break
+                try: self.wfile.write(b)
+                except (BrokenPipeError, ConnectionResetError): break
+                left -= len(b)
+    def do_POST(self):
+        p = urlparse(self.path).path
+        try:
+            d = self.body()
+            with LOCK:
+                c = conn()
+                try:
+                    me = self.me(c); ip = self.client_address[0]
+                    if p == "/api/auth/register":
+                        uid = create_user(c, str(d.get("username", "")).strip().lower(), str(d.get("password", "")), str(d.get("full_name", "")), str(d.get("email", "")).strip())
+                        audit(c, "REGISTER", "usuario", str(uid), str(d.get("username", ""))[:30]); tok = new_session(c, uid); c.commit()
+                        return self.send(200, {"user": self._user(c, uid)}, extra={"Set-Cookie": f"nx_session={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_SECS}"})
+                    if p == "/api/auth/login":
+                        name = str(d.get("username", "")).strip().lower(); key = (ip, name); now = time.time()
+                        FAILS[key] = [t for t in FAILS.get(key, []) if now - t < 300]
+                        if len(FAILS[key]) >= 5: return self.send(429, {"error": "Demasiados intentos. Espera unos minutos."})
+                        r = c.execute("select user_id,pw_hash,is_active from nx_users where username=?", (name,)).fetchone()
+                        if not (r and r["is_active"] and r["pw_hash"] and check_pw(str(d.get("password", "")), r["pw_hash"])):
+                            FAILS[key].append(now); audit(c, "LOGIN_FAIL", "usuario", "", name[:30]); c.commit(); return self.send(401, {"error": "Usuario o contraseña incorrectos"})
+                        FAILS.pop(key, None); tok = new_session(c, r["user_id"]); audit(c, "LOGIN", "usuario", "", name); c.commit()
+                        return self.send(200, {"user": self._user(c, r["user_id"])}, extra={"Set-Cookie": f"nx_session={tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_SECS}"})
+                    if p == "/api/auth/logout":
+                        m = re.search(r"nx_session=([\w\-]+)", self.headers.get("Cookie") or "")
+                        if m: c.execute("delete from nx_sessions where token_hash=?", (hashlib.sha256(m.group(1).encode()).hexdigest(),)); c.commit()
+                        return self.send(200, {"ok": True}, extra={"Set-Cookie": "nx_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
+                    if p == "/api/auth/forgot":
+                        now = time.time(); key = ("forgot", ip); FAILS[key] = [t for t in FAILS.get(key, []) if now - t < 900]
+                        if len(FAILS[key]) >= 5: return self.send(429, {"error": "Demasiadas solicitudes. Espera unos minutos."})
+                        FAILS[key].append(now); name = str(d.get("username", "")).strip().lower()
+                        r = c.execute("select user_id,email,full_name from nx_users where username=? and is_active=1", (name,)).fetchone()
+                        if r:
+                            code = issue_reset(c, r["user_id"], "autoservicio"); audit(c, "RESET_REQUEST", "usuario", str(r["user_id"]), name)
+                            send_mail(r["email"] or name, "Código de recuperación de NEXORA", f"Hola {r['full_name']}: tu código es {code}. Caduca en {RESET_TTL // 60} minutos y solo sirve una vez. Si no lo has pedido, ignora este mensaje.")
+                        c.commit()   # misma respuesta exista o no la cuenta (no se revela qué usuarios existen)
+                        return self.send(200, {"ok": True, "message": "Si la cuenta existe, se ha generado un código de un solo uso (válido 30 minutos). En este simulador no se envía correo real: el código aparece en la consola del servidor y en server/outbox/correos.log."})
+                    if p == "/api/auth/reset":
+                        name = str(d.get("username", "")).strip().lower(); key = ("reset", ip, name); now = time.time()
+                        FAILS[key] = [t for t in FAILS.get(key, []) if now - t < 300]
+                        if len(FAILS[key]) >= 5: return self.send(429, {"error": "Demasiados intentos. Espera unos minutos."})
+                        try: redeem_reset(c, name, str(d.get("code", "")), str(d.get("password", "")))
+                        except ValueError as e:
+                            FAILS[key].append(now); audit(c, "RESET_FAIL", "usuario", "", name[:30]); c.commit(); return self.send(400, {"error": str(e)})
+                        FAILS.pop(key, None); c.commit(); return self.send(200, {"ok": True})
+                    if not self.need(me): return
+                    uid, who = me["user_id"], me["username"]
+                    if p == "/api/lesson/complete":
+                        k = str(d.get("key", ""))
+                        if not re.fullmatch(r"c[1-4]:\d{1,2}", k): return self.send(400, {"error": "clave no válida"})
+                        if c.execute("insert or ignore into nx_lesson_completions(user_id,lesson_key) values (?,?)", (uid, k)).rowcount:
+                            add_points(c, uid, 10, "LESSON", k); c.execute("insert into nx_learning_events(user_id,verb,object_type,object_id) values (?,?,?,?)", (uid, "completed", "lesson", k))
+                    elif p == "/api/section/read":
+                        k = str(d.get("key", ""))
+                        if not re.fullmatch(r"[1-4]:\d{1,3}", k): return self.send(400, {"error": "clave no válida"})
+                        if c.execute("insert or ignore into nx_section_reads(user_id,section_key) values (?,?)", (uid, k)).rowcount: add_points(c, uid, 2, "READ", k)
+                    elif p == "/api/quiz/finish":
+                        sc, tot, pp = int(d.get("score", 0)), int(d.get("total", 0)), max(1, min(10, int(d.get("pp", 1))))
+                        if tot < 1 or not 0 <= sc <= tot: return self.send(400, {"error": "resultado no válido"})
+                        pct = round(100 * sc / tot, 2)
+                        cur = c.execute("insert into nx_attempts(user_id,title,score,total,score_pct,passed) values (?,?,?,?,?,?)", (uid, str(d.get("title", "quiz"))[:100], sc, tot, pct, "Y" if pct >= 60 else "N"))
+                        add_points(c, uid, sc * pp, "QUIZ", str(cur.lastrowid))
+                        c.execute("insert into nx_learning_events(user_id,verb,object_type,result_json) values (?,?,?,?)", (uid, "answered", "quiz", json.dumps({"score": pct})))
+                    elif p == "/api/points":
+                        if d.get("reason") != "GAME": return self.send(400, {"error": "motivo no permitido"})
+                        add_points(c, uid, max(0, min(50, int(d.get("points", 0)))), "GAME")
+                    elif p == "/api/chat":
+                        q = str(d.get("question", "")).strip()[:500]
+                        if not q: return self.send(400, {"error": "pregunta vacía"})
+                        r = chat(c, who, q); c.commit(); return self.send(200, r)
+                    elif p in ("/api/wiki/save", "/api/wiki/delete"):
+                        if not self.need(me, "DOCENTE", "ADMIN"): return
+                        if p.endswith("delete"):
+                            old = c.execute("select term from nx_wiki_articles where article_id=?", (int(d.get("article_id", 0)),)).fetchone()
+                            if not old: return self.send(404, {"error": "ficha no encontrada"})
+                            reindex_wiki(c, old["term"], None); c.execute("delete from nx_wiki_articles where article_id=?", (int(d["article_id"]),))
+                            audit(c, "WIKI_DELETE", "wiki", old["term"], who); c.commit(); return self.send(200, {"ok": True})
+                        f = {k: str(d.get(k) or "").strip() for k in ("term", "category", "emoji", "definition", "example", "fun_fact")}
+                        for k, lo, hi, nm in [("term", 2, 120, "Término"), ("category", 2, 80, "Categoría"), ("definition", 10, 1000, "Definición"), ("example", 0, 1000, "Ejemplo"), ("fun_fact", 0, 500, "Dato curioso"), ("emoji", 0, 8, "Emoji")]:
+                            if not lo <= len(f[k]) <= hi: raise ValueError(f"{nm}: entre {lo} y {hi} caracteres")
+                        aid = d.get("article_id")
+                        try:
+                            if aid:
+                                old = c.execute("select term from nx_wiki_articles where article_id=?", (int(aid),)).fetchone()
+                                if not old: return self.send(404, {"error": "ficha no encontrada"})
+                                c.execute("update nx_wiki_articles set category=?,term=?,emoji=?,definition=?,example=?,fun_fact=? where article_id=?", (f["category"], f["term"], f["emoji"], f["definition"], f["example"], f["fun_fact"], int(aid)))
+                                reindex_wiki(c, old["term"], f)
+                            else:
+                                aid = c.execute("insert into nx_wiki_articles(category,term,emoji,definition,example,fun_fact) values (?,?,?,?,?,?)", (f["category"], f["term"], f["emoji"], f["definition"], f["example"], f["fun_fact"])).lastrowid
+                                reindex_wiki(c, None, f)
+                        except sqlite3.IntegrityError: raise ValueError("Ya existe una ficha con ese término")
+                        audit(c, "WIKI_SAVE", "wiki", f["term"], who); c.commit(); return self.send(200, {"article_id": int(aid)})
+                    elif p == "/api/me/password":
+                        key = ("pw", uid); now = time.time(); FAILS[key] = [t for t in FAILS.get(key, []) if now - t < 300]
+                        if len(FAILS[key]) >= 5: return self.send(429, {"error": "Demasiados intentos. Espera unos minutos."})
+                        cur, new = str(d.get("current", "")), str(d.get("new", ""))
+                        if not check_pw(cur, c.execute("select pw_hash from nx_users where user_id=?", (uid,)).fetchone()["pw_hash"]):
+                            FAILS[key].append(now); audit(c, "PASSWORD_CHANGE_FAIL", "usuario", str(uid), who); c.commit(); return self.send(403, {"error": "La contraseña actual no es correcta"})
+                        check_policy(new, who)
+                        if new == cur: raise ValueError("La nueva contraseña debe ser distinta de la actual")
+                        keep = _sha(re.search(r"nx_session=([\w\-]+)", self.headers.get("Cookie") or "").group(1))
+                        c.execute("update nx_users set pw_hash=?, must_change=0 where user_id=?", (hash_pw(new), uid))
+                        c.execute("delete from nx_sessions where user_id=? and token_hash<>?", (uid, keep)); FAILS.pop(key, None)
+                        audit(c, "PASSWORD_CHANGE", "usuario", str(uid), who); c.commit(); return self.send(200, {"ok": True})
+                    elif p == "/api/me/delete":
+                        r = c.execute("select pw_hash from nx_users where user_id=?", (uid,)).fetchone()
+                        if not check_pw(str(d.get("password", "")), r["pw_hash"]): return self.send(403, {"error": "Contraseña incorrecta"})
+                        if "ADMIN" in me["roles"] and c.execute("select count(*) from nx_user_roles where role_code='ADMIN'").fetchone()[0] < 2: return self.send(400, {"error": "No se puede eliminar al único administrador"})
+                        for t in ("nx_lesson_completions", "nx_section_reads", "nx_points_ledger", "nx_attempts", "nx_learning_events", "nx_sessions", "nx_user_roles"): c.execute(f"delete from {t} where user_id=?", (uid,))
+                        c.execute("delete from nx_users where user_id=?", (uid,)); audit(c, "DELETE_ACCOUNT", "usuario", str(uid), who); c.commit()
+                        return self.send(200, {"ok": True}, extra={"Set-Cookie": "nx_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
+                    elif p.startswith("/api/admin/"):
+                        if not self.need(me, "ADMIN"): return
+                        if p == "/api/admin/reset":
+                            for t in RESET_TABLES: c.execute(f"delete from {t}")
+                            audit(c, "ADMIN_RESET", "aprendizaje", "datos de aprendizaje reiniciados", who)
+                        elif p == "/api/admin/user/reset":
+                            tid = int(d.get("user_id", 0)); tu = c.execute("select username from nx_users where user_id=? and is_active=1", (tid,)).fetchone()
+                            if not tu: return self.send(404, {"error": "usuario no encontrado o inactivo"})
+                            code = issue_reset(c, tid, who); audit(c, "ADMIN_ISSUE_RESET", "usuario", str(tid), who); c.commit()
+                            return self.send(200, {"code": code, "minutes": RESET_TTL // 60, "username": tu["username"]})
+                        elif p == "/api/admin/user/role":
+                            tid, role = int(d.get("user_id", 0)), d.get("role")
+                            if role not in ("ALUMNO", "DOCENTE", "ADMIN"): return self.send(400, {"error": "rol no válido"})
+                            if tid == uid and role != "ADMIN": return self.send(400, {"error": "No puedes quitarte el rol de administrador"})
+                            c.execute("delete from nx_user_roles where user_id=?", (tid,)); c.execute("insert into nx_user_roles values (?,?)", (tid, role)); audit(c, "ROLE_CHANGE", "usuario", f"{tid}->{role}", who)
+                        elif p == "/api/admin/user/active":
+                            tid = int(d.get("user_id", 0))
+                            if tid == uid: return self.send(400, {"error": "No puedes desactivarte a ti mismo"})
+                            c.execute("update nx_users set is_active=? where user_id=?", (1 if d.get("active") else 0, tid))
+                            if not d.get("active"): c.execute("delete from nx_sessions where user_id=?", (tid,))
+                            audit(c, "USER_ACTIVE", "usuario", f"{tid}={d.get('active')}", who)
+                        else: return self.send(404, {"error": "no encontrado"})
+                    else: return self.send(404, {"error": "no encontrado"})
+                    c.commit(); return self.send(200, state(c, uid))
+                finally: c.close()
+        except (ValueError, json.JSONDecodeError) as e: return self.send(400, {"error": str(e)})
+        except Exception as e: return self.send(500, {"error": str(e)})
+    def _user(self, c, uid):
+        r = c.execute("select user_id,username,full_name,must_change from nx_users where user_id=?", (uid,)).fetchone(); u = dict(r); u["must_change"] = bool(u["must_change"]); u["roles"] = roles_of(c, uid); u["role"] = top_role(u["roles"]); return u
+
+def make_server(port, host="127.0.0.1"): return ThreadingHTTPServer((host, port), H)
+if __name__ == "__main__":
+    init_db(); c = conn(); pw = bootstrap_admin(c); c.close()
+    if pw: print(f"Usuario admin creado. Contraseña (solo se muestra ahora): {pw}")
+    port = int(os.environ.get("PORT", 8080)); print(f"NEXORA simulador en http://127.0.0.1:{port}"); make_server(port).serve_forever()
