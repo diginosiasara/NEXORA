@@ -2,7 +2,7 @@
 `frontend/nexora.html`: un único archivo autónomo (HTML, CSS y JavaScript, con los datos incrustados). Funciona de dos maneras: sin servidor, guardando el progreso en `localStorage`; con el simulador, con cuentas y persistencia en servidor.
 
 ## Vistas (hash)
-`#campus` · `#wiki` (con gestor para docentes) · `#academia` (cursos, lecciones, temario íntegro, cuestionarios) · `#juegos` · `#tutor` · `#docente` (solo DOCENTE y ADMIN). Sin sesión, el servidor muestra el acceso, con opción de continuar como invitado.
+`#campus` · `#wiki` (con gestor para docentes) · `#academia` (cursos, lecciones, temario íntegro, cuestionarios) · `#juegos` · `#tutor` · `#docente` y `#gestor` (solo DOCENTE y ADMIN). Sin sesión, el servidor muestra el acceso, con opción de continuar como invitado.
 
 ## Accesibilidad implementada
 Enlace de salto al contenido, foco visible, navegación por teclado, `aria-live` en respuestas y mensajes, barras de progreso con `role="progressbar"`, tablas con cabeceras, escala de texto (A− / A+), temas automático, claro, oscuro y alto contraste, modo concentración, reducción de movimiento (botón y preferencia del sistema), diseño adaptable y botones de tamaño generoso (sin medir aún frente a los criterios de objetivo táctil de WCAG).
@@ -33,3 +33,8 @@ Basado en la paleta del logotipo: azul marino, azul `#2563EB`, violeta `#7C3AED`
 - **Lector**: barra fina de progreso de lectura y estados vacíos con mensaje en la wiki.
 
 **Sin verificar**: el aspecto real. Esta versión se comprobó con un navegador simulado (estructura, comportamiento y reglas CSS), pero no se ha visto renderizada en un navegador ni en móvil. Conviene una revisión visual (anchos de 360, 768 y 1280 px) y medir los contrastes con una herramienta.
+
+## Gestor de cursos (v0.11)
+Vista `#gestor` para DOCENTE y ADMIN: selector de curso, datos del curso (título, descripción, emoji, color y estado Borrador o Publicado), lecciones (crear, editar, subir, bajar, eliminar) y preguntas del cuestionario (de 2 a 4 opciones y número de la correcta). Los formularios se abren en la propia página con etiquetas, errores de validación anunciados (`role="alert"`) y confirmación antes de borrar. El alumnado ve los cambios al instante, excepto los cursos en borrador.
+
+**Límites**: los textos íntegros de las unidades (temario) y los PDF no se editan desde el gestor; un curso nuevo tiene lecciones y cuestionario, pero no bloque de temario. Los borradores se ocultan al alumnado y al tutor (no cita su texto), pero la clave de corrección viaja en la respuesta de `/api/courses`.

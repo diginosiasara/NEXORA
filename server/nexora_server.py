@@ -9,11 +9,12 @@ from urllib.parse import urlparse, parse_qs, unquote
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 DB = os.environ.get("NEXORA_DB", os.path.join(HERE, "nexora.db"))
 FRONT = os.path.join(ROOT, "frontend", "nexora.html")
+LANDING = os.path.join(ROOT, "index.html")
 OLLAMA = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 LOCK = threading.Lock()
 SESSION_SECS = 7 * 24 * 3600
 FAILS = {}
-LESSONS = {f'c{i}': len(c['lessons']) for i, c in enumerate(json.load(open(os.path.join(HERE, 'data', 'data.json'), encoding='utf-8'))['courses'], 1)}
+with open(os.path.join(HERE, 'data', 'data.json'), encoding='utf-8') as _f: _COURSES = json.load(_f)['courses']
 
 SCHEMA = """
 create table nx_users(user_id integer primary key, username text unique, full_name text, email text, pw_hash text, is_active integer default 1, must_change integer default 0, created_at text default current_timestamp);
@@ -21,7 +22,9 @@ create table nx_roles(role_code text primary key);
 create table nx_user_roles(user_id integer, role_code text, primary key(user_id, role_code));
 create table nx_sessions(token_hash text primary key, user_id integer, expires_at integer);
 create table nx_password_resets(token_hash text primary key, user_id integer, expires_at integer, created_by text);
-create table nx_courses(course_id integer primary key, code text unique, title text, description text, emoji text);
+create table nx_courses(course_id integer primary key, code text unique, title text, description text, emoji text, color text, status text default 'PUBLISHED', sort_order integer default 0);
+create table nx_lessons(lesson_id integer primary key, course_id integer not null, sort_order integer, title text, bullets text, example text, takeaway text);
+create table nx_quiz_questions(question_id integer primary key, course_id integer not null, sort_order integer, prompt text, options text, answer integer, explanation text);
 create table nx_wiki_articles(article_id integer primary key, category text, term text unique, emoji text, definition text, example text, fun_fact text);
 create table nx_unit_sections(section_id integer primary key, course_id integer, sort_order integer, title text, content_md text);
 create table nx_knowledge_chunks(chunk_id integer primary key, source_type text, source_ref text, unit_no integer, section_no integer, chunk_text text);
@@ -36,7 +39,9 @@ create table nx_audit_log(audit_id integer primary key autoincrement, actor text
 MIGRATE = ["create table if not exists nx_roles(role_code text primary key)",
  "create table if not exists nx_user_roles(user_id integer, role_code text, primary key(user_id, role_code))",
  "create table if not exists nx_sessions(token_hash text primary key, user_id integer, expires_at integer)",
- "create table if not exists nx_password_resets(token_hash text primary key, user_id integer, expires_at integer, created_by text)"]
+ "create table if not exists nx_password_resets(token_hash text primary key, user_id integer, expires_at integer, created_by text)",
+ "create table if not exists nx_lessons(lesson_id integer primary key, course_id integer not null, sort_order integer, title text, bullets text, example text, takeaway text)",
+ "create table if not exists nx_quiz_questions(question_id integer primary key, course_id integer not null, sort_order integer, prompt text, options text, answer integer, explanation text)"]
 RESET_TABLES = ["nx_lesson_completions", "nx_section_reads", "nx_points_ledger", "nx_attempts", "nx_learning_events", "nx_audit_log"]
 
 def conn():
@@ -51,6 +56,10 @@ def init_db(reset=False):
         for col, ddl in [("email", "text"), ("pw_hash", "text"), ("is_active", "integer default 1"), ("must_change", "integer default 0"), ("created_at", "text")]:
             if col not in cols: c.execute(f"alter table nx_users add column {col} {ddl}")
         for r in ("ALUMNO", "DOCENTE", "TUTOR", "ADMIN"): c.execute("insert or ignore into nx_roles values (?)", (r,))
+        ccols = [r[1] for r in c.execute("pragma table_info(nx_courses)")]
+        for col, ddl in [("color", "text"), ("status", "text default 'PUBLISHED'"), ("sort_order", "integer default 0")]:
+            if col not in ccols: c.execute(f"alter table nx_courses add column {col} {ddl}")
+        if not c.execute("select 1 from nx_lessons").fetchone(): seed_curriculum(c, _COURSES); migrate_keys(c)   # bases creadas antes del gestor de cursos
         c.commit(); c.close(); return False
     c = conn(); c.executescript(SCHEMA)
     data = json.load(open(os.path.join(HERE, "data", "data.json"), encoding="utf-8"))
@@ -58,6 +67,7 @@ def init_db(reset=False):
     for r in ('ALUMNO', 'DOCENTE', 'TUTOR', 'ADMIN'): c.execute('insert into nx_roles values (?)', (r,))
     for i, co in enumerate(data["courses"], 1):
         c.execute("insert into nx_courses(course_id,code,title,description,emoji) values (?,?,?,?,?)", (i, f"U0{i}", co["title"], co["desc"], co["emoji"]))
+    seed_curriculum(c, data["courses"])
     for t in data["wikiTerms"]:
         c.execute("insert into nx_wiki_articles(category,term,emoji,definition,example,fun_fact) values (?,?,?,?,?,?)", (t["cat"], t["term"], t["emoji"], t["def"], t["example"], t["fact"]))
         c.execute("insert into nx_knowledge_chunks(source_type,source_ref,chunk_text) values ('WIKI',?,?)", (f"Wiki · {t['term']}", f"{t['term']}: {t['def']} {t['example']}"))
@@ -75,6 +85,104 @@ def init_db(reset=False):
     c.commit(); c.close(); return True
 
 # ---------- lógica de negocio (equivale a los paquetes PL/SQL) ----------
+class NotFound(Exception): pass
+def seed_curriculum(c, courses):
+    for i, co in enumerate(courses, 1):
+        c.execute("update nx_courses set color=?, status='PUBLISHED', sort_order=? where course_id=?", (co.get("color"), i, i))
+        for j, l in enumerate(co["lessons"], 1):
+            c.execute("insert into nx_lessons(course_id,sort_order,title,bullets,example,takeaway) values (?,?,?,?,?,?)", (i, j, l["title"], json.dumps(l["bullets"], ensure_ascii=False), l["example"], l["retro"]))
+        for j, q in enumerate(co["quiz"], 1):
+            c.execute("insert into nx_quiz_questions(course_id,sort_order,prompt,options,answer,explanation) values (?,?,?,?,?,?)", (i, j, q["q"], json.dumps(q["options"], ensure_ascii=False), q["answer"], q["why"]))
+def migrate_keys(c):
+    """Progreso antiguo 'c1:0' (curso:posición) -> 'L<id>' (identificador de lección, estable al reordenar)."""
+    for (k,) in c.execute("select lesson_key from nx_lesson_completions where lesson_key like 'c%:%'").fetchall():
+        m = re.fullmatch(r"c(\d+):(\d+)", k)
+        ids = [r[0] for r in c.execute("select lesson_id from nx_lessons where course_id=? order by sort_order,lesson_id", (int(m[1]),))] if m else []
+        if m and int(m[2]) < len(ids): c.execute("update or ignore nx_lesson_completions set lesson_key=? where lesson_key=?", ("L%d" % ids[int(m[2])], k))
+def courses_payload(c, drafts):
+    out = []
+    for n, r in enumerate(c.execute("select * from nx_courses where (?=1 or status='PUBLISHED') order by sort_order,course_id", (1 if drafts else 0,)).fetchall(), 1):
+        cid = r["course_id"]
+        out.append({"id": f"c{cid}", "course_id": cid, "num": f"{n:02d}", "title": r["title"], "desc": r["description"] or "", "emoji": r["emoji"] or "📘", "color": r["color"] or "#7C3AED", "status": r["status"],
+            "lessons": [{"id": l["lesson_id"], "title": l["title"], "bullets": json.loads(l["bullets"] or "[]"), "example": l["example"] or "", "retro": l["takeaway"] or ""} for l in c.execute("select * from nx_lessons where course_id=? order by sort_order,lesson_id", (cid,))],
+            "quiz": [{"id": q["question_id"], "q": q["prompt"], "options": json.loads(q["options"]), "answer": q["answer"], "why": q["explanation"] or ""} for q in c.execute("select * from nx_quiz_questions where course_id=? order by sort_order,question_id", (cid,))]})
+    return out
+CMS_PATHS = {"/api/course/save", "/api/course/delete", "/api/lesson/save", "/api/lesson/delete", "/api/lesson/move", "/api/question/save", "/api/question/delete"}
+def _s(d, k, lo, hi, nm):
+    v = str(d.get(k) or "").strip()
+    if not lo <= len(v) <= hi: raise ValueError(f"{nm}: entre {lo} y {hi} caracteres")
+    return v
+def _list(d, k, lo, hi, maxlen, nm):
+    v = d.get(k)
+    if not isinstance(v, list) or not lo <= len(v) <= hi: raise ValueError(f"{nm}: entre {lo} y {hi} elementos")
+    v = [str(x).strip() for x in v]
+    if any(not 1 <= len(x) <= maxlen for x in v): raise ValueError(f"{nm}: cada elemento entre 1 y {maxlen} caracteres")
+    return v
+def _int(d, k):
+    try: return int(d.get(k))
+    except (TypeError, ValueError): raise ValueError(f"{k} no válido")
+def _course(c, cid):
+    r = c.execute("select * from nx_courses where course_id=?", (cid,)).fetchone()
+    if not r: raise NotFound("curso no encontrado")
+    return r
+def _owned(c, table, idcol, rid, cid):
+    r = c.execute(f"select course_id from {table} where {idcol}=?", (rid,)).fetchone()
+    if not r or (cid is not None and r[0] != cid): raise NotFound("elemento no encontrado")
+    return r[0]
+def _renumber(c, table, idcol, cid):
+    for n, (i,) in enumerate(c.execute(f"select {idcol} from {table} where course_id=? order by sort_order,{idcol}", (cid,)).fetchall(), 1):
+        c.execute(f"update {table} set sort_order=? where {idcol}=?", (n, i))
+def cms(c, p, d, who):
+    """Gestor de cursos: solo DOCENTE y ADMIN (lo comprueba el manejador)."""
+    if p == "/api/course/save":
+        title, desc, emoji = _s(d, "title", 3, 120, "Título"), _s(d, "description", 0, 500, "Descripción"), _s(d, "emoji", 0, 8, "Emoji") or "📘"
+        color, status = str(d.get("color") or "#7C3AED"), d.get("status", "DRAFT")
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}", color): raise ValueError("Color no válido")
+        if status not in ("DRAFT", "PUBLISHED"): raise ValueError("Estado no válido")
+        cid = d.get("course_id")
+        if cid: _course(c, int(cid)); c.execute("update nx_courses set title=?,description=?,emoji=?,color=?,status=? where course_id=?", (title, desc, emoji, color, status, int(cid)))
+        else: cid = c.execute("insert into nx_courses(code,title,description,emoji,color,status,sort_order) values (?,?,?,?,?,?,(select coalesce(max(sort_order),0)+1 from nx_courses))", ("X" + secrets.token_hex(3), title, desc, emoji, color, status)).lastrowid
+        audit(c, "COURSE_SAVE", "curso", f"{cid} {title[:60]}", who); return {"course_id": int(cid)}
+    if p == "/api/course/delete":
+        cid = _int(d, "course_id"); r = _course(c, cid)
+        c.execute("delete from nx_lesson_completions where lesson_key in (select 'L'||lesson_id from nx_lessons where course_id=?)", (cid,))
+        for ch in c.execute("select chunk_id from nx_knowledge_chunks where source_type='UNIT' and unit_no=?", (cid,)).fetchall():   # el tutor deja de citar su texto
+            c.execute("delete from nx_chunks_fts where rowid=?", (ch[0],)); c.execute("delete from nx_knowledge_chunks where chunk_id=?", (ch[0],))
+        for t in ("nx_lessons", "nx_quiz_questions", "nx_unit_sections"): c.execute(f"delete from {t} where course_id=?", (cid,))
+        c.execute("delete from nx_courses where course_id=?", (cid,)); audit(c, "COURSE_DELETE", "curso", f"{cid} {r['title'][:60]}", who); return {"ok": True}
+    if p == "/api/lesson/save":
+        cid = _int(d, "course_id"); _course(c, cid)
+        f = (_s(d, "title", 3, 200, "Título"), json.dumps(_list(d, "bullets", 0, 8, 300, "Puntos clave"), ensure_ascii=False), _s(d, "example", 0, 1000, "Ejemplo"), _s(d, "takeaway", 0, 500, "Recuerda"))
+        lid = d.get("lesson_id")
+        if lid: _owned(c, "nx_lessons", "lesson_id", int(lid), cid); c.execute("update nx_lessons set title=?,bullets=?,example=?,takeaway=? where lesson_id=?", (*f, int(lid)))
+        else: lid = c.execute("insert into nx_lessons(course_id,sort_order,title,bullets,example,takeaway) values (?,(select coalesce(max(sort_order),0)+1 from nx_lessons where course_id=?),?,?,?,?)", (cid, cid, *f)).lastrowid
+        audit(c, "LESSON_SAVE", "lección", f"{lid} {f[0][:60]}", who); return {"lesson_id": int(lid)}
+    if p == "/api/lesson/delete":
+        lid = _int(d, "lesson_id"); cid = _owned(c, "nx_lessons", "lesson_id", lid, None)
+        c.execute("delete from nx_lesson_completions where lesson_key=?", ("L%d" % lid,)); c.execute("delete from nx_lessons where lesson_id=?", (lid,)); _renumber(c, "nx_lessons", "lesson_id", cid)
+        audit(c, "LESSON_DELETE", "lección", str(lid), who); return {"ok": True}
+    if p == "/api/lesson/move":
+        lid, step = _int(d, "lesson_id"), _int(d, "dir")
+        if step not in (-1, 1): raise ValueError("dir debe ser -1 o 1")
+        cid = _owned(c, "nx_lessons", "lesson_id", lid, None); ids = [r[0] for r in c.execute("select lesson_id from nx_lessons where course_id=? order by sort_order,lesson_id", (cid,))]
+        i = ids.index(lid); j = i + step
+        if 0 <= j < len(ids):
+            ids[i], ids[j] = ids[j], ids[i]
+            for n, x in enumerate(ids, 1): c.execute("update nx_lessons set sort_order=? where lesson_id=?", (n, x))
+        audit(c, "LESSON_MOVE", "lección", f"{lid} {step:+d}", who); return {"ok": True}
+    if p == "/api/question/save":
+        cid = _int(d, "course_id"); _course(c, cid); opts = _list(d, "options", 2, 4, 300, "Opciones"); ans = _int(d, "answer")
+        if not 0 <= ans < len(opts): raise ValueError("La opción correcta no existe")
+        f = (_s(d, "prompt", 5, 500, "Pregunta"), json.dumps(opts, ensure_ascii=False), ans, _s(d, "explanation", 0, 500, "Explicación"))
+        qid = d.get("question_id")
+        if qid: _owned(c, "nx_quiz_questions", "question_id", int(qid), cid); c.execute("update nx_quiz_questions set prompt=?,options=?,answer=?,explanation=? where question_id=?", (*f, int(qid)))
+        else: qid = c.execute("insert into nx_quiz_questions(course_id,sort_order,prompt,options,answer,explanation) values (?,(select coalesce(max(sort_order),0)+1 from nx_quiz_questions where course_id=?),?,?,?,?)", (cid, cid, *f)).lastrowid
+        audit(c, "QUESTION_SAVE", "pregunta", f"{qid} {f[0][:60]}", who); return {"question_id": int(qid)}
+    if p == "/api/question/delete":
+        qid = _int(d, "question_id"); cid = _owned(c, "nx_quiz_questions", "question_id", qid, None)
+        c.execute("delete from nx_quiz_questions where question_id=?", (qid,)); _renumber(c, "nx_quiz_questions", "question_id", cid)
+        audit(c, "QUESTION_DELETE", "pregunta", str(qid), who); return {"ok": True}
+    raise NotFound("no encontrado")
 def audit(c, action, entity="", detail="", actor="sistema"):
     c.execute("insert into nx_audit_log(actor,action,entity,detail) values (?,?,?,?)", (actor, action, entity, detail[:500]))
 def add_points(c, uid, pts, reason, ref=""):  # libro inmutable: nunca se sobrescribe un total
@@ -174,7 +282,7 @@ def retrieve(c, q, k=4):
     if not toks: return []
     match = " OR ".join(t[:6] + "*" for t in dict.fromkeys(toks))
     try:
-        rows = c.execute("select k.source_ref ref, k.source_type typ, k.unit_no, k.section_no, k.chunk_text txt from nx_chunks_fts f join nx_knowledge_chunks k on k.chunk_id=f.rowid where nx_chunks_fts match ? order by bm25(nx_chunks_fts) limit ?", (match, k)).fetchall()
+        rows = c.execute("select k.source_ref ref, k.source_type typ, k.unit_no, k.section_no, k.chunk_text txt from nx_chunks_fts f join nx_knowledge_chunks k on k.chunk_id=f.rowid where nx_chunks_fts match ? and (k.unit_no is null or exists (select 1 from nx_courses o where o.course_id=k.unit_no and o.status='PUBLISHED')) order by bm25(nx_chunks_fts) limit ?", (match, k)).fetchall()
     except sqlite3.OperationalError: return []
     return [dict(r) for r in rows]
 
@@ -215,14 +323,14 @@ def chat(c, who, q):
 
 ADMIN = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>NEXORA · Admin</title>
 <style>body{font:15px system-ui;margin:0;background:#0b1030;color:#eef}main{max-width:980px;margin:auto;padding:1rem}h1{margin:.2em 0}table{width:100%;border-collapse:collapse;margin:.5rem 0 1.2rem}td,th{border-bottom:1px solid #2a3170;padding:.3rem .5rem;text-align:left;font-size:.9em}.k{display:inline-block;background:#121744;border:1px solid #2a3170;border-radius:12px;padding:.6rem 1rem;margin:.2rem}button,select{background:#7c3aed;color:#fff;border:0;border-radius:8px;padding:.4rem .8rem;cursor:pointer}a{color:#22d3ee}</style>
-<main><h1>NEXORA · Consola del servidor simulado</h1><p><a href="/">← Campus</a></p><div id=o>Cargando…</div></main>
+<main><h1>NEXORA · Consola del servidor simulado</h1><p><a href="/campus">← Campus</a></p><div id=o>Cargando…</div></main>
 <script>
 const e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const t=(rows)=>"<table>"+(rows.length?"<tr>"+Object.keys(rows[0]).map(k=>"<th>"+k+"</th>").join("")+"</tr>"+rows.map(r=>"<tr>"+Object.values(r).map(v=>"<td>"+e(v)+"</td>").join("")+"</tr>").join(""):"<tr><td>Sin datos</td></tr>")+"</table>";
 function issue(id){post('/admin/user/reset',{user_id:id}).then(r=>r.json()).then(j=>alert(j.error||('Código de un solo uso para '+j.username+': '+j.code+' — válido '+j.minutes+' minutos. Entrégaselo en persona; no se vuelve a mostrar.')))}
 const post=(p,b)=>fetch("/api"+p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});
 async function load(){const r=await fetch("/api/admin/stats");
- if(r.status===401||r.status===403){document.getElementById("o").innerHTML="<p>Necesitas iniciar sesión como <b>administrador</b> en el <a href='/'>campus</a>.</p>";return}
+ if(r.status===401||r.status===403){document.getElementById("o").innerHTML="<p>Necesitas iniciar sesión como <b>administrador</b> en el <a href='/campus'>campus</a>.</p>";return}
  const s=await r.json(),u=await (await fetch("/api/admin/users")).json();
  document.getElementById("o").innerHTML=`<div>${Object.entries(s.counts).map(([k,v])=>`<span class=k>${k}<br><b>${v}</b></span>`).join("")}</div>
 <p>Motor IA: <b>${e(s.ai)}</b> · Base de datos: ${e(s.db)}</p>
@@ -259,9 +367,11 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path); p = u.path; q = parse_qs(u.query)
         try:
-            if p == "/": return self.send(200, open(FRONT, "rb").read(), "text/html; charset=utf-8")
+            if p == "/": return self.send(200, open(LANDING if os.path.isfile(LANDING) else FRONT, "rb").read(), "text/html; charset=utf-8")
+            if p in ("/campus", "/frontend/nexora.html"): return self.send(200, open(FRONT, "rb").read(), "text/html; charset=utf-8")
             if p == "/admin": return self.send(200, ADMIN, "text/html; charset=utf-8")
             if p.startswith("/content/"): return self.static(p)
+            if p.startswith("/doc/"): return self.static(p, "doc")
             if not p.startswith("/api/"): return self.send(404, {"error": "no encontrado"})
             with LOCK:
                 c = conn()
@@ -273,6 +383,7 @@ class H(BaseHTTPRequestHandler):
                         term = "%" + q.get("q", [""])[0] + "%"; cat = q.get("cat", [""])[0]
                         return self.send(200, [dict(r) for r in c.execute("select * from nx_wiki_articles where (term like ? or definition like ?) and (?='' or category=?)", (term, term, cat, cat))])
                     if p == "/api/search": return self.send(200, retrieve(c, q.get("q", [""])[0], 6))
+                    if p == "/api/courses": return self.send(200, courses_payload(c, bool(me and {"DOCENTE", "ADMIN"} & set(me["roles"]))))
                     if not self.need(me): return
                     if p == "/api/state": return self.send(200, state(c, me["user_id"]))
                     if p == "/api/me/export":
@@ -290,9 +401,10 @@ class H(BaseHTTPRequestHandler):
                             last = c.execute("select max(created_at) from nx_points_ledger where user_id=?", (uid,)).fetchone()[0]
                             studs.append({"username": r["username"], "name": r["full_name"], "pts": st["pts"], "lessons": len(st["done"]), "sections": len(st["read"]), "quizzes": a[0], "avg": a[1], "last": last})
                         n = max(len(studs), 1); courses = []
-                        for k, tot in LESSONS.items():
-                            done = c.execute("select count(*) from nx_lesson_completions where lesson_key like ?", (k + ":%",)).fetchone()[0]
-                            courses.append({"course": k, "title": c.execute("select title from nx_courses where code=?", ("U0" + k[1:],)).fetchone()[0], "pct": round(100 * done / (n * tot)) if studs else 0})
+                        for cr in c.execute("select course_id,title from nx_courses where status='PUBLISHED' order by sort_order,course_id").fetchall():
+                            tot = c.execute("select count(*) from nx_lessons where course_id=?", (cr["course_id"],)).fetchone()[0]
+                            done = c.execute("select count(*) from nx_lesson_completions where lesson_key in (select 'L'||lesson_id from nx_lessons where course_id=?)", (cr["course_id"],)).fetchone()[0]
+                            courses.append({"course": f"c{cr['course_id']}", "title": cr["title"], "pct": round(100 * done / (n * tot)) if studs and tot else 0})
                         qs = c.execute("select count(*), round(avg(score_pct),1), round(100.0*avg(passed='Y')) from nx_attempts").fetchone()
                         audit(c, "TEACHER_VIEW", "overview", "", me["username"]); c.commit()
                         return self.send(200, {"students": studs, "courses": courses, "quiz": {"attempts": qs[0], "avg": qs[1], "pass_rate": qs[2]}})
@@ -308,10 +420,10 @@ class H(BaseHTTPRequestHandler):
                 finally: c.close()
             return self.send(404, {"error": "no encontrado"})
         except Exception as e: return self.send(500, {"error": str(e)})
-    def static(self, p):
-        rel = unquote(p[len("/content/"):]); base = os.path.realpath(os.path.join(ROOT, "content")); full = os.path.realpath(os.path.join(base, rel))
+    def static(self, p, folder="content"):
+        rel = unquote(p[len(folder) + 2:]); base = os.path.realpath(os.path.join(ROOT, folder)); full = os.path.realpath(os.path.join(base, rel))
         if not full.startswith(base + os.sep) or not os.path.isfile(full): return self.send(404, {"error": "no encontrado"})
-        size = os.path.getsize(full); ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        size = os.path.getsize(full); ctype = "text/plain; charset=utf-8" if full.endswith(".md") else (mimetypes.guess_type(full)[0] or "application/octet-stream")
         start, end, code = 0, size - 1, 200; rg = self.headers.get("Range")
         if rg and (m := re.match(r"bytes=(\d*)-(\d*)", rg)):
             start = int(m.group(1) or 0); end = min(int(m.group(2)) if m.group(2) else size - 1, size - 1); code = 206
@@ -373,23 +485,31 @@ class H(BaseHTTPRequestHandler):
                     uid, who = me["user_id"], me["username"]
                     if p == "/api/lesson/complete":
                         k = str(d.get("key", ""))
-                        if not re.fullmatch(r"c[1-4]:\d{1,2}", k): return self.send(400, {"error": "clave no válida"})
+                        if not re.fullmatch(r"L\d{1,9}", k) or not c.execute("select 1 from nx_lessons l join nx_courses o on o.course_id=l.course_id where l.lesson_id=? and o.status='PUBLISHED'", (int(k[1:]),)).fetchone(): return self.send(400, {"error": "clave no válida"})
                         if c.execute("insert or ignore into nx_lesson_completions(user_id,lesson_key) values (?,?)", (uid, k)).rowcount:
                             add_points(c, uid, 10, "LESSON", k); c.execute("insert into nx_learning_events(user_id,verb,object_type,object_id) values (?,?,?,?)", (uid, "completed", "lesson", k))
                     elif p == "/api/section/read":
                         k = str(d.get("key", ""))
                         if not re.fullmatch(r"[1-4]:\d{1,3}", k): return self.send(400, {"error": "clave no válida"})
                         if c.execute("insert or ignore into nx_section_reads(user_id,section_key) values (?,?)", (uid, k)).rowcount: add_points(c, uid, 2, "READ", k)
-                    elif p == "/api/quiz/finish":
-                        sc, tot, pp = int(d.get("score", 0)), int(d.get("total", 0)), max(1, min(10, int(d.get("pp", 1))))
-                        if tot < 1 or not 0 <= sc <= tot: return self.send(400, {"error": "resultado no válido"})
-                        pct = round(100 * sc / tot, 2)
-                        cur = c.execute("insert into nx_attempts(user_id,title,score,total,score_pct,passed) values (?,?,?,?,?,?)", (uid, str(d.get("title", "quiz"))[:100], sc, tot, pct, "Y" if pct >= 60 else "N"))
-                        add_points(c, uid, sc * pp, "QUIZ", str(cur.lastrowid))
-                        c.execute("insert into nx_learning_events(user_id,verb,object_type,result_json) values (?,?,?,?)", (uid, "answered", "quiz", json.dumps({"score": pct})))
+                    elif p == "/api/quiz/submit":   # el servidor corrige: el navegador solo envía las opciones elegidas
+                        k = str(d.get("course", "")); ans = d.get("answers"); mc = re.fullmatch(r"c(\d{1,9})", k)
+                        qs = [{"options": json.loads(r["options"]), "answer": r["answer"]} for r in c.execute("select q.options,q.answer from nx_quiz_questions q join nx_courses o on o.course_id=q.course_id where q.course_id=? and o.status='PUBLISHED' order by q.sort_order,q.question_id", (int(mc.group(1)),))] if mc else []
+                        if not qs or not isinstance(ans, list) or len(ans) != len(qs) or not all(isinstance(a, int) and not isinstance(a, bool) and 0 <= a < len(qs[i]["options"]) for i, a in enumerate(ans)):
+                            return self.send(400, {"error": "respuestas no válidas"})
+                        ok = [a == qs[i]["answer"] for i, a in enumerate(ans)]; sc, tot = sum(ok), len(qs); pct = round(100 * sc / tot, 2); title = "Cuestionario " + k
+                        best = c.execute("select coalesce(max(score),0) from nx_attempts where user_id=? and title=?", (uid, title)).fetchone()[0]
+                        cur = c.execute("insert into nx_attempts(user_id,title,score,total,score_pct,passed) values (?,?,?,?,?,?)", (uid, title, sc, tot, pct, "Y" if pct >= 60 else "N"))
+                        gain = 5 * max(0, sc - best)    # solo se premia mejorar el mejor resultado previo (evita repetir para sumar)
+                        if gain: add_points(c, uid, gain, "QUIZ", str(cur.lastrowid))
+                        c.execute("insert into nx_learning_events(user_id,verb,object_type,result_json) values (?,?,?,?)", (uid, "answered", "quiz", json.dumps({"score": pct, "course": k})))
+                        c.commit(); st = state(c, uid); st["result"] = {"score": sc, "total": tot, "pct": pct, "passed": pct >= 60, "gain": gain, "correct": ok}
+                        return self.send(200, st)
                     elif p == "/api/points":
                         if d.get("reason") != "GAME": return self.send(400, {"error": "motivo no permitido"})
-                        add_points(c, uid, max(0, min(50, int(d.get("points", 0)))), "GAME")
+                        used = c.execute("select coalesce(sum(points),0) from nx_points_ledger where user_id=? and reason='GAME' and created_at>=datetime('now','-1 day')", (uid,)).fetchone()[0]
+                        g = max(0, min(50, int(d.get("points", 0)), 100 - used))   # tope diario de 100 puntos por juegos
+                        if g: add_points(c, uid, g, "GAME")
                     elif p == "/api/chat":
                         q = str(d.get("question", "")).strip()[:500]
                         if not q: return self.send(400, {"error": "pregunta vacía"})
@@ -416,6 +536,9 @@ class H(BaseHTTPRequestHandler):
                                 reindex_wiki(c, None, f)
                         except sqlite3.IntegrityError: raise ValueError("Ya existe una ficha con ese término")
                         audit(c, "WIKI_SAVE", "wiki", f["term"], who); c.commit(); return self.send(200, {"article_id": int(aid)})
+                    elif p in CMS_PATHS:
+                        if not self.need(me, "DOCENTE", "ADMIN"): return
+                        res = cms(c, p, d, who); c.commit(); return self.send(200, res)
                     elif p == "/api/me/password":
                         key = ("pw", uid); now = time.time(); FAILS[key] = [t for t in FAILS.get(key, []) if now - t < 300]
                         if len(FAILS[key]) >= 5: return self.send(429, {"error": "Demasiados intentos. Espera unos minutos."})
@@ -460,6 +583,7 @@ class H(BaseHTTPRequestHandler):
                     else: return self.send(404, {"error": "no encontrado"})
                     c.commit(); return self.send(200, state(c, uid))
                 finally: c.close()
+        except NotFound as e: return self.send(404, {"error": str(e)})
         except (ValueError, json.JSONDecodeError) as e: return self.send(400, {"error": str(e)})
         except Exception as e: return self.send(500, {"error": str(e)})
     def _user(self, c, uid):

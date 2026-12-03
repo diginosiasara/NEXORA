@@ -1,5 +1,5 @@
 # NEXORA · Resumen ejecutivo
-*Intelligent Learning Ecosystem · informe de 01/12/2026 · versión 0.7*
+*Intelligent Learning Ecosystem · informe de 01/12/2026 · versión 0.11.0*
 
 ## En una frase
 NEXORA es una plataforma de formación online con campus visual, wiki, cursos, juegos y un tutor con IA que responde solo con el contenido del temario y cita su origen. Hoy es un **prototipo funcional para demostración y desarrollo**, no un producto listo para personas reales.
@@ -15,7 +15,7 @@ NEXORA es una plataforma de formación online con campus visual, wiki, cursos, j
 |---|---|
 | Campus personal: puntos, nivel, progreso, competencias | Funciona |
 | Wiki: 24 fichas, 6 categorías, buscador; docentes pueden crear, editar y borrar | Funciona |
-| Academia: 4 unidades, 14 lecciones, 12 preguntas y el temario íntegro (74 secciones) | Funciona |
+| Academia: 4 unidades, 14 lecciones, 12 preguntas y el temario íntegro (74 secciones); docentes crean y editan cursos, lecciones y preguntas | Funciona |
 | Juegos: quiz relámpago y memoria (otros del prototipo original sin migrar) | Parcial |
 | Tutor IA con búsqueda en el temario y origen citado | Funciona; con Ollama o en modo extractivo (sin IA generativa) |
 | Cuentas y roles (alumnado, docente, administrador), recuperación y cambio de contraseña | Funciona |
@@ -27,8 +27,8 @@ NEXORA es una plataforma de formación online con campus visual, wiki, cursos, j
 
 ## Cifras clave
 - **4** unidades, **74** secciones de texto íntegro (≈ 498 000 caracteres) a partir de ≈ 83 000 palabras en PDF.
-- **27** endpoints de API; **29** tablas Oracle y **6** paquetes PL/SQL; **3** roles.
-- **11** pruebas automáticas del servidor, todas correctas, más pruebas de interfaz con navegador simulado.
+- **35** endpoints de API; **29** tablas Oracle y **7** paquetes PL/SQL; **3** roles.
+- **16** pruebas automáticas del servidor, todas correctas, más pruebas de interfaz con navegador simulado.
 - **14** documentos en `doc/` (≈ 5 500 palabras).
 
 ## Cómo está construido (en 30 segundos)
@@ -45,7 +45,7 @@ Un campus web en un único archivo se comunica por una API REST con un servidor.
 Contraseñas con PBKDF2, sesiones revocables, permisos por rol comprobados en el servidor, límite de intentos, aislamiento entre usuarios, auditoría, exportación y eliminación de datos propios, y de las preguntas al tutor solo se guarda su longitud. Detalle en `08-seguridad-y-privacidad.md` y `10-usuarios.md`.
 
 ## Limitaciones y riesgos
-1. **Oracle sin validar**: el esquema y los paquetes PL/SQL no se han ejecutado nunca. Pueden requerir ajustes (los vectores exigen Oracle 23ai o superior).
+1. **Oracle sin validar**: el esquema y los paquetes PL/SQL no se han ejecutado nunca. Solo se ha hecho una comprobación sintáctica estática del esquema (34 de 35 sentencias; la restante usa `VECTOR`, que el analizador no reconoce) y se incluye `infrastructure/validate_oracle.sh` para validarlo en Oracle Free. Pueden requerir ajustes (los vectores exigen Oracle 23ai o superior).
 2. **Contraseña predeterminada**: el administrador nace con `Admin*123`, que es pública. La web avisa, pero no obliga a cambiarla. Solo es admisible en local.
 3. **No apto para producción**: faltan HTTPS, correo real para recuperar contraseñas, verificación de correo, copias de seguridad y revisión de seguridad externa.
 4. **Derechos del contenido**: los PDF del temario llevan la marca de campusadams.com. Hay que confirmar que se puede reutilizar y publicar ese contenido antes de abrirlo a otras personas.
@@ -70,7 +70,7 @@ Contraseñas con PBKDF2, sesiones revocables, permisos por rol comprobados en el
 
 ## Recomendación y siguientes pasos
 1. Validar el esquema Oracle en una instancia real y corregir lo necesario.
-2. Gestor de cursos y lecciones para docentes (hoy solo se gestiona la wiki).
+2. Ampliar el gestor de cursos (texto de las unidades, importación y exportación).
 3. Revisión editorial del temario y confirmación de licencia.
 4. Aplicación APEX usando la API actual como contrato.
 5. RAG vectorial y agentes especializados con herramientas limitadas.
@@ -80,7 +80,7 @@ Las prioridades 1 y 3 son las que más reducen riesgo. Esta lista no incluye pla
 
 ## Cómo verlo en dos minutos
 1. Instalar Python 3.9 o superior.
-2. Ejecutar `lanzar.bat` (Windows) o `./lanzar.sh` (Linux/macOS); añadir `--demo` para crear un docente y un alumno de prueba.
+2. Ejecutar `lanzar.bat` (Windows) o `./lanzar.sh` (Linux/macOS); añadir `--demo` para crear un docente y un alumno de prueba. Se abre la página de presentación (`/`); el campus está en `/campus`.
 3. Entrar con `admin` / `Admin*123` (aparecerá el aviso para cambiarla) y recorrer Campus, Wiki, Academia, Tutor y la consola `/admin`.
 
 ## Mapa de la documentación

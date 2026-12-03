@@ -4,6 +4,7 @@ NEX (conexión) + ORA (conocimiento, origen, inteligencia). Plataforma E-Learnin
 ## Qué contiene este repositorio
 | Carpeta | Contenido |
 |---|---|
+| `index.html` | **Página de presentación** con acceso al campus (se sirve en `/`; también publicable como sitio estático) |
 | `doc/` | **Documentación completa** (índice en `doc/README.md`; empieza por `doc/00-resumen-ejecutivo.md`), incluido el informe de usuarios `doc/10-usuarios.md` |
 | `database/` | Esquema Oracle (27 tablas, 3 vistas), paquetes PL/SQL, datos semilla (24 artículos wiki, 4 cursos, 14 lecciones, 12 preguntas, 6 agentes IA) |
 | `frontend/nexora.html` | Campus navegable autónomo (Campus, Wiki, Academia, Juegos, Tutor IA) con accesibilidad |
@@ -22,7 +23,7 @@ Requiere solo Python 3.9 o superior, sin instalar nada más.
 - **Linux / macOS**: `./lanzar.sh`
 - Opciones: `--port 8080`, `--reset` (recrea la base), `--demo`, `--reset-admin`, `--no-browser`, `--ollama http://host:11434`
 
-Abre el campus en `http://127.0.0.1:8080` y una consola de administración en `/admin`.
+Abre la página de presentación en `http://127.0.0.1:8080`, el campus en `/campus` y una consola de administración en `/admin`. Para publicarlo en la web, ver `doc/12-publicar-en-la-web.md`.
 **Cuentas**: en el primer arranque se crea el usuario `admin` con la contraseña `Admin*123` (pública: la web avisa de cambiarla; `lanzar --reset-admin` la restablece). Cada persona puede registrarse (rol alumnado); el administrador asigna el rol docente en `/admin`. Con `--demo` se crean `docente` y `alumno` (contraseña `nexora-demo`, solo para pruebas locales). La arquitectura completa está en `doc/02-arquitectura.md`.
 El simulador (`server/nexora_server.py`) reproduce el comportamiento del backend Oracle con SQLite: tablas `nx_*`, libro de puntos inmutable, intentos de cuestionarios trazables, auditoría, validación de entradas y RAG con búsqueda de texto (FTS5) sobre los 372 fragmentos de las unidades y la wiki. Si hay un Ollama en marcha, el tutor lo usa solo con el contexto recuperado; si no, responde de forma extractiva y cita su origen. Pruebas: `python tests/test_server.py` (cuentas, roles, aislamiento de datos, límites de acceso, RAG).
 No es Oracle: sirve para desarrollar y demostrar el flujo. El esquema de producción sigue siendo `database/`.

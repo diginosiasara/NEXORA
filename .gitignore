@@ -1,0 +1,8 @@
+# Datos y secretos locales
+server/*.db
+server/outbox/
+infrastructure/.env
+__pycache__/
+*.pyc
+# Multimedia pesado (131 MB): no se usa en el campus web; descomenta la siguiente línea si quieres versionarlo (mejor con Git LFS)
+content/multimedia/

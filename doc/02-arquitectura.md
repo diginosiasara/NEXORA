@@ -48,8 +48,10 @@ El campus sólo conoce el contrato REST. Cambiar de simulador a Oracle no exige 
 | `POST /api/me/password` | sesión | cambio de contraseña |
 | `GET /api/wiki`, `/api/search` | público | consulta de conocimiento |
 | `POST /api/wiki/save` · `wiki/delete` | DOCENTE, ADMIN | gestor de fichas (reindexa el RAG) |
+| `GET /api/courses` | público (borradores solo DOCENTE, ADMIN) | cursos, lecciones y preguntas |
+| `POST /api/course/save` · `course/delete` · `lesson/save` · `lesson/delete` · `lesson/move` · `question/save` · `question/delete` | DOCENTE, ADMIN | gestor de cursos |
 | `GET /api/state` | sesión | puntos, nivel, lecciones, secciones |
-| `POST /api/lesson/complete` · `section/read` · `quiz/finish` · `points` | sesión | progreso (puntos calculados en servidor) |
+| `POST /api/lesson/complete` · `section/read` · `quiz/submit` · `points` | sesión | progreso (puntos calculados en servidor; el cuestionario se corrige allí) |
 | `POST /api/chat` | sesión | tutor con RAG |
 | `GET /api/me/export` · `POST /api/me/delete` | sesión | portabilidad y supresión de datos |
 | `GET /api/teacher/overview` | DOCENTE, ADMIN | analítica agregada del alumnado |
@@ -60,10 +62,11 @@ El campus sólo conoce el contrato REST. Cambiar de simulador a Oracle no exige 
 |---|:-:|:-:|:-:|
 | Estudiar, jugar, tutor, ver sus datos | ✔ | ✔ | ✔ |
 | Crear, editar y borrar fichas de la wiki | | ✔ | ✔ |
+| Crear, editar, ordenar y publicar cursos, lecciones y preguntas | | ✔ | ✔ |
 | Panel docente (solo cuentas de alumnado) | | ✔ | ✔ |
 | Gestionar usuarios y roles, auditoría, reinicio | | | ✔ |
 
-Reglas: el cliente nunca decide los puntos (el servidor los calcula y limita); el libro de puntos solo se añade; ningún agente de IA escribe notas ni matrículas; un administrador no puede quitarse el rol ni desactivarse, ni eliminarse si es el único.
+Reglas: el cliente nunca decide los puntos (los cuestionarios se corrigen en el servidor y solo premian mejorar el mejor resultado; los puntos de juego tienen un tope diario de 100); el libro de puntos solo se añade; ningún agente de IA escribe notas ni matrículas; un administrador no puede quitarse el rol ni desactivarse, ni eliminarse si es el único.
 
 ## 5. Seguridad implementada en el simulador
 - Contraseñas con PBKDF2-SHA256 (200 000 iteraciones) y sal por usuario.

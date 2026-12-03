@@ -3,6 +3,8 @@ import json, os, re, subprocess, sys, tempfile, threading, unittest, urllib.requ
 os.environ["NEXORA_DB"] = os.path.join(tempfile.mkdtemp(), "t.db"); os.environ["NEXORA_QUIET"] = "1"; os.environ["OLLAMA_URL"] = "http://127.0.0.1:9"; os.environ["NEXORA_OUTBOX"] = tempfile.mkdtemp()
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "server"))
 import nexora_server as ns
+def quiz(cid):
+    db = ns.conn(); rows = [{"options": json.loads(r["options"]), "answer": r["answer"]} for r in db.execute("select options,answer from nx_quiz_questions where course_id=? order by sort_order,question_id", (cid,))]; db.close(); return rows
 class Cli:
     def __init__(s, base): s.base = base; s.ck = None
     def __call__(s, path, body=None):
@@ -25,7 +27,7 @@ class T(unittest.TestCase):
     def test_auth_required(self):
         a = self.cli()
         for p in ("/api/state", "/api/teacher/overview", "/api/admin/stats", "/api/me/export"): self.assertEqual(a(p)["_status"], 401)
-        self.assertEqual(a("/api/lesson/complete", {"key": "c1:0"})["_status"], 401)
+        self.assertEqual(a("/api/lesson/complete", {"key": "L1"})["_status"], 401)
         self.assertTrue(a("/api/health")["ok"]); self.assertGreater(len(a("/api/wiki?q=SCORM")), 0)
     def test_register_login_flow(self):
         a = self.cli()
@@ -34,20 +36,24 @@ class T(unittest.TestCase):
         r = a("/api/auth/register", {"username": "ana", "password": "clave-larga-1", "full_name": "Ana Pérez"}); self.assertEqual(r["user"]["role"], "ALUMNO")
         self.assertEqual(a("/api/auth/register", {"username": "ana", "password": "clave-larga-1", "full_name": "Otra"})["_status"], 400)
         self.assertEqual(a("/api/auth/me")["user"]["username"], "ana")
-        self.assertEqual(a("/api/lesson/complete", {"key": "c1:0"})["pts"], 10)
-        self.assertEqual(a("/api/lesson/complete", {"key": "c1:0"})["pts"], 10)
+        self.assertEqual(a("/api/lesson/complete", {"key": "L1"})["pts"], 10)
+        self.assertEqual(a("/api/lesson/complete", {"key": "L1"})["pts"], 10)
         self.assertEqual(a("/api/lesson/complete", {"key": "x"})["_status"], 400)
         self.assertEqual(a("/api/section/read", {"key": "1:2"})["pts"], 12)
-        self.assertEqual(a("/api/quiz/finish", {"score": 2, "total": 3, "pp": 5})["pts"], 22)
-        self.assertEqual(a("/api/quiz/finish", {"score": 9, "total": 3, "pp": 5})["_status"], 400)
-        self.assertEqual(a("/api/points", {"points": 999, "reason": "GAME"})["pts"], 72)
+        good = [q["answer"] for q in quiz(1)]
+        r = a("/api/quiz/submit", {"course": "c1", "answers": good}); self.assertEqual((r["pts"], r["result"]["gain"], r["result"]["passed"]), (27, 15, True))
+        self.assertEqual(a("/api/quiz/submit", {"course": "c1", "answers": good})["pts"], 27)          # repetir no suma
+        self.assertEqual(a("/api/quiz/finish", {"score": 3, "total": 3, "pp": 5})["_status"], 404)       # ya no se acepta la nota del navegador
+        self.assertEqual(a("/api/points", {"points": 999, "reason": "GAME"})["pts"], 77)
+        self.assertEqual(a("/api/points", {"points": 999, "reason": "GAME"})["pts"], 127)
+        self.assertEqual(a("/api/points", {"points": 999, "reason": "GAME"})["pts"], 127)                # tope diario de 100
         self.assertEqual(a("/api/points", {"points": 5, "reason": "HACK"})["_status"], 400)
         self.assertEqual(a("/api/me/export")["nx_points_ledger"][0]["points"], 10)
         old = a.ck; a("/api/auth/logout", {}); a.ck = old                      # reutilizar la cookie anterior
         self.assertEqual(a("/api/state")["_status"], 401)                      # la sesión se revocó en el servidor
     def test_isolation_and_roles(self):
         b, c = self.cli(), self.cli()
-        b("/api/auth/register", {"username": "bea", "password": "clave-larga-2", "full_name": "Bea"}); b("/api/lesson/complete", {"key": "c2:0"})
+        b("/api/auth/register", {"username": "bea", "password": "clave-larga-2", "full_name": "Bea"}); b("/api/lesson/complete", {"key": "L4"})
         c("/api/auth/register", {"username": "carl", "password": "clave-larga-3", "full_name": "Carlos"})
         self.assertEqual(c("/api/state")["pts"], 0)                                   # no ve datos ajenos
         self.assertEqual(c("/api/teacher/overview")["_status"], 403)                    # alumno no es docente
@@ -126,6 +132,86 @@ class T(unittest.TestCase):
         out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env).stdout.split("\n")
         self.assertEqual(out[0], "Admin*123 True 1")                                          # clave predeterminada y aviso de cambio
         self.assertEqual(out[1], "True 1 1 0 ['ADMIN']")                                      # reset: clave, aviso, reactivado, sin sesiones, rol
+    def test_quiz_grading(self):
+        a = self.cli(); a("/api/auth/register", {"username": "nota", "password": "clave-larga-11", "full_name": "Nota"})
+        qs = quiz(2); good = [q["answer"] for q in qs]; bad = [(q["answer"] + 1) % len(q["options"]) for q in qs]
+        r = a("/api/quiz/submit", {"course": "c2", "answers": good[:1] + bad[1:]}); self.assertEqual((r["result"]["score"], r["result"]["gain"], r["result"]["passed"]), (1, 5, False))
+        r = a("/api/quiz/submit", {"course": "c2", "answers": good}); self.assertEqual((r["result"]["gain"], r["pts"]), (10, 15))      # solo la mejora
+        self.assertEqual(a("/api/quiz/submit", {"course": "c2", "answers": bad})["result"]["gain"], 0)
+        for body in ({"course": "c9", "answers": good}, {"course": "c2", "answers": good[:-1]}, {"course": "c2", "answers": [True] * len(good)}, {"course": "c2", "answers": [99] * len(good)}, {"course": "c2"}):
+            self.assertEqual(a("/api/quiz/submit", body)["_status"], 400)
+        self.assertEqual(self.cli()("/api/quiz/submit", {"course": "c2", "answers": good})["_status"], 401)
+        self.assertEqual(a("/api/me/export")["nx_attempts"][0]["total"], len(qs))
+    def test_portada_y_rutas(self):
+        def get(path):
+            try: r = urllib.request.urlopen(self.base + path); return r.status, r.headers.get("Content-Type", ""), r.read()
+            except urllib.error.HTTPError as e: return e.code, "", b""
+        st, ct, body = get("/"); self.assertEqual(st, 200); self.assertIn(b"Estudia, consulta y practica", body)      # portada
+        for p in ("/campus", "/frontend/nexora.html"): st, ct, body = get(p); self.assertEqual(st, 200); self.assertIn(b"id=\"main\"", body)
+        st, ct, body = get("/doc/README.md"); self.assertEqual((st, ct.startswith("text/plain")), (200, True)); self.assertIn("Documentación".encode(), body)
+        for bad in ("/doc/../server/nexora_server.py", "/doc/..%2Fserver%2Fnexora_server.py", "/content/../index.html", "/doc/nada.md"):
+            self.assertIn(get(bad)[0], (403, 404))
+    def test_course_manager(self):
+        t, al, ad = self.cli(), self.cli(), self.cli()
+        t("/api/auth/login", {"username": "profe", "password": "profe-pass-1"}); al("/api/auth/register", {"username": "alu_cur", "password": "clave-larga-12", "full_name": "Alu Cur"})
+        pub = self.cli()("/api/courses"); self.assertEqual([c["id"] for c in pub], ["c1", "c2", "c3", "c4"])               # contenido existente migrado
+        self.assertEqual((len(pub[0]["lessons"]), len(pub[0]["quiz"]), pub[0]["lessons"][0]["id"]), (3, 3, 1))
+        curso = {"title": "Curso nuevo", "description": "Probando el gestor", "emoji": "🧪", "color": "#0F766E", "status": "DRAFT"}
+        for who, code in ((self.cli(), 401), (al, 403)):                                                                  # solo docentes y administración
+            for path in ("/api/course/save", "/api/lesson/save", "/api/question/save", "/api/lesson/move", "/api/course/delete"): self.assertEqual(who(path, curso)["_status"], code)
+        self.assertEqual(t("/api/course/save", {**curso, "title": "ab"})["_status"], 400)
+        self.assertEqual(t("/api/course/save", {**curso, "color": "rojo"})["_status"], 400)
+        self.assertEqual(t("/api/course/save", {**curso, "status": "X"})["_status"], 400)
+        cid = t("/api/course/save", curso)["course_id"]
+        self.assertNotIn(cid, [c["course_id"] for c in al("/api/courses")])                                                # borrador oculto al alumnado
+        self.assertIn(cid, [c["course_id"] for c in t("/api/courses")])
+        l1 = t("/api/lesson/save", {"course_id": cid, "title": "Primera", "bullets": ["a", "b"], "example": "ej", "takeaway": "rec"})["lesson_id"]
+        l2 = t("/api/lesson/save", {"course_id": cid, "title": "Segunda", "bullets": [], "example": "", "takeaway": ""})["lesson_id"]
+        self.assertEqual(t("/api/lesson/save", {"course_id": cid, "title": "x", "bullets": []})["_status"], 400)
+        self.assertEqual(t("/api/lesson/save", {"course_id": cid, "title": "Tercera", "bullets": ["x"] * 9})["_status"], 400)
+        self.assertEqual(t("/api/lesson/save", {"course_id": 999, "title": "Tercera", "bullets": []})["_status"], 404)
+        self.assertEqual(t("/api/lesson/save", {"course_id": 1, "lesson_id": l1, "title": "Ajena", "bullets": []})["_status"], 404)   # no se edita en otro curso
+        t("/api/lesson/move", {"lesson_id": l2, "dir": -1}); orden = [x["title"] for x in next(c for c in t("/api/courses") if c["course_id"] == cid)["lessons"]]
+        self.assertEqual(orden, ["Segunda", "Primera"]); self.assertEqual(t("/api/lesson/move", {"lesson_id": l2, "dir": 5})["_status"], 400)
+        q = {"course_id": cid, "prompt": "¿Pregunta de prueba?", "options": ["Sí", "No", "Quizá"], "answer": 1, "explanation": "porque sí"}
+        qid = t("/api/question/save", q)["question_id"]
+        self.assertEqual(t("/api/question/save", {**q, "answer": 3})["_status"], 400); self.assertEqual(t("/api/question/save", {**q, "options": ["solo una"]})["_status"], 400)
+        self.assertEqual(al("/api/lesson/complete", {"key": f"L{l1}"})["_status"], 400)                                    # curso en borrador: no se puede estudiar
+        self.assertEqual(al("/api/quiz/submit", {"course": f"c{cid}", "answers": [1]})["_status"], 400)
+        t("/api/course/save", {**curso, "course_id": cid, "status": "PUBLISHED"}); self.assertIn(cid, [c["course_id"] for c in al("/api/courses")])
+        self.assertEqual(al("/api/lesson/complete", {"key": f"L{l1}"})["pts"], 10)
+        r = al("/api/quiz/submit", {"course": f"c{cid}", "answers": [1]}); self.assertEqual((r["result"]["score"], r["result"]["gain"]), (1, 5))
+        ov = t("/api/teacher/overview"); esperado = round(100 * 1 / (len(ov["students"]) * 2))        # 1 finalización de (alumnado x 2 lecciones)
+        self.assertTrue(any(c["course"] == f"c{cid}" and c["pct"] == esperado for c in ov["courses"]))
+        t("/api/lesson/delete", {"lesson_id": l1}); self.assertNotIn(f"L{l1}", al("/api/state")["done"])                   # borra su finalización
+        self.assertEqual(t("/api/lesson/delete", {"lesson_id": l1})["_status"], 404)
+        t("/api/question/delete", {"question_id": qid}); self.assertEqual(al("/api/quiz/submit", {"course": f"c{cid}", "answers": [1]})["_status"], 400)
+        # borrar un curso con texto de unidad retira sus fragmentos del tutor
+        antes = len(self.cli()("/api/search?q=SCORM")); self.assertGreater(antes, 0)
+        t("/api/course/delete", {"course_id": cid}); self.assertNotIn(cid, [c["course_id"] for c in t("/api/courses")]); self.assertEqual(t("/api/course/delete", {"course_id": cid})["_status"], 404)
+        ad("/api/auth/login", {"username": "admin", "password": "admin-pass-1"}); acts = {x["action"] for x in ad("/api/admin/stats")["audit"]}
+        self.assertTrue({"COURSE_SAVE", "LESSON_SAVE", "QUESTION_SAVE", "COURSE_DELETE", "LESSON_MOVE"} <= acts)
+    def test_migration_from_v09(self):
+        # una base creada antes del gestor (progreso 'c1:0', sin tablas de lecciones) se migra sin perder nada
+        code = ("import os,sys,sqlite3,json;sys.path.insert(0,r'%s');import nexora_server as ns;ns.init_db(True);c=ns.conn();"
+                "c.execute('drop table nx_lessons');c.execute('drop table nx_quiz_questions');c.execute('alter table nx_courses drop column color');c.execute('alter table nx_courses drop column status');c.execute('alter table nx_courses drop column sort_order');"
+                "c.execute(\"insert into nx_users(username,full_name) values ('viejo','Viejo')\");c.execute(\"insert into nx_lesson_completions(user_id,lesson_key) values (1,'c2:1')\");c.commit();c.close();"
+                "ns.init_db();c=ns.conn();print(c.execute('select count(*) from nx_lessons').fetchone()[0],c.execute('select count(*) from nx_quiz_questions').fetchone()[0],[r[0] for r in c.execute('select lesson_key from nx_lesson_completions')],c.execute('select status,color from nx_courses where course_id=1').fetchone()[:])") % os.path.join(os.path.dirname(__file__), "..", "server")
+        env = {**os.environ, "NEXORA_DB": os.path.join(tempfile.mkdtemp(), "m.db"), "NEXORA_QUIET": "1"}
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env); self.assertEqual(out.stderr.strip().split("\n")[-1] if out.stderr.strip() else "", "", out.stderr)
+        self.assertEqual(out.stdout.strip(), "14 12 ['L5'] ('PUBLISHED', '#171233')")     # 14 lecciones, 12 preguntas; c2:1 -> segunda lección del curso 2 (id 5)
+    def test_borrador_oculta_al_tutor(self):
+        t, al = self.cli(), self.cli(); t("/api/auth/login", {"username": "profe", "password": "profe-pass-1"})
+        al("/api/auth/register", {"username": "alu_bor", "password": "clave-larga-13", "full_name": "Alu Bor"})
+        cur = next(c for c in t("/api/courses") if c["course_id"] == 4)
+        datos = {"course_id": 4, "title": cur["title"], "description": cur["desc"], "emoji": cur["emoji"], "color": cur["color"]}
+        antes = [h for h in al("/api/search?q=Kirkpatrick") if h["ref"].startswith("Unidad 4")]; self.assertTrue(antes)       # el tutor conoce la unidad 4
+        t("/api/course/save", {**datos, "status": "DRAFT"})
+        try:
+            self.assertEqual([h for h in al("/api/search?q=Kirkpatrick") if h["ref"].startswith("Unidad 4")], [])          # en borrador, el tutor no la cita
+            r = al("/api/chat", {"question": "¿Qué es el modelo Kirkpatrick?"}); self.assertFalse(any(x.startswith("Unidad 4") for x in r["sources"]))
+        finally: t("/api/course/save", {**datos, "status": "PUBLISHED"})
+        self.assertTrue([h for h in al("/api/search?q=Kirkpatrick") if h["ref"].startswith("Unidad 4")])                    # al publicar vuelve
     def test_wiki_cms(self):
         t, al = self.cli(), self.cli()
         t("/api/auth/login", {"username": "profe", "password": "profe-pass-1"})

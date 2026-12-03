@@ -1,4 +1,6 @@
 # Historial
+- **v0.11** Gestor de cursos para docentes y administración: cursos (borrador o publicado, color, emoji), lecciones (orden) y preguntas de cuestionario editables desde el campus; progreso por identificador de lección (`L<id>`) con migración de bases anteriores; los borradores se ocultan al alumnado y al tutor; 8 endpoints nuevos (35 en total).
+- **v0.10** Página de presentación `index.html` (portada con acceso al campus, detecta el servidor), rutas `/`, `/campus` y `/doc`, guía de publicación web. Los cuestionarios los corrige el servidor (`/api/quiz/submit`) y los puntos de juego tienen tope diario. PL/SQL: `NX_PKG_SECURITY`, validaciones de evaluación, trigger del libro de puntos, RAG sobre unidades, auditoría sin texto de preguntas (sin validar en Oracle). `validate_oracle.sh`, corrección de `ingest_pdfs.py`, archivo `VERSION` y `.gitignore`.
 - **v0.9** Diseño, segunda tanda: acceso con panel de marca y mostrar contraseña, lecciones con pasos y recuadros, paneles de estadísticas, juegos con cartas, avisos de puntos y barra de lectura.
 - **v0.8** Rediseño del campus: panel lateral y barra inferior móvil, iconos, portada con anillo de progreso, tarjetas con color, tutor con avatar y sugerencias, mejora de contraste de botones.
 - **v0.7** Resumen ejecutivo (`00-resumen-ejecutivo.md`).

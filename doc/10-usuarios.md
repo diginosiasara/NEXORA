@@ -44,6 +44,7 @@ No se guarda el texto de las preguntas al tutor (solo su longitud), ni la IP ni 
 |---|:-:|:-:|:-:|
 | Estudiar, jugar, tutor, ver y exportar sus datos, eliminar su cuenta | ✔ | ✔ | ✔ |
 | Crear, editar y borrar fichas de wiki | | ✔ | ✔ |
+| Crear, editar, ordenar y publicar cursos, lecciones y preguntas | | ✔ | ✔ |
 | Panel docente (solo cuentas de alumnado) | | ✔ | ✔ |
 | Consola `/admin`: usuarios, roles, activación, auditoría, reinicio | | | ✔ |
 
