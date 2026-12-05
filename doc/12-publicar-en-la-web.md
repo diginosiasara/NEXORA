@@ -29,3 +29,6 @@ Netlify, Cloudflare Pages o cualquier hosting estático valen igual: basta con s
 
 ## Variante publicada en esta conversación
 La portada y el campus se publicaron como dos páginas enlazadas de Claude. Son privadas hasta que las compartas; para que otras personas entren desde la portada, comparte las dos.
+
+## Antes de subir cambios
+`index.html` y `frontend/nexora.html` se generan: tras editar `frontend/src/` ejecuta `python frontend/build.py` y comprueba con `python frontend/build.py --check` (también lo hace `tests/test_build.py`).

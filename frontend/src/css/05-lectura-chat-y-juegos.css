@@ -1,0 +1,11 @@
+.prose{max-width:68ch;line-height:1.75;font-size:1.04em}.prose p{margin:0 0 1.05em}.prose ul{padding-left:1.2rem}.prose li{margin:.3em 0}
+.chat{display:grid;gap:.7rem;margin:1rem 0}.msg{padding:.75rem 1rem;border-radius:16px;max-width:88%}
+.msg.u{background:linear-gradient(135deg,var(--pa),var(--pb));color:var(--on);justify-self:end;border-bottom-right-radius:4px}
+.msg.a{background:var(--card);border:1px solid var(--line);position:relative;padding-left:3.3rem;border-bottom-left-radius:4px;box-shadow:var(--shadow)}
+.msg.a::before{content:"";position:absolute;left:.7rem;top:.7rem;width:1.9rem;height:1.9rem;border-radius:10px;background:url(data:image/png;base64,__ICON__) center/cover}
+.src{font-size:.82em;color:var(--mut);margin-top:.4rem}
+.wk .src{background:color-mix(in srgb,var(--k) 10%,var(--card));border-radius:10px;padding:.5rem .7rem}
+.mem{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:.7rem}.mem button{min-height:88px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;padding:.5rem;font-weight:600;transition:transform .2s,border-color .2s}
+.mem button[data-s="up"]{border-color:var(--c);transform:scale(1.03)}.mem button[data-s="done"]{border-color:var(--ok);opacity:.7}
+.tb{width:100%;border-collapse:collapse;min-width:640px}.tb th,.tb td{border-bottom:1px solid var(--line);padding:.55rem .7rem;text-align:left}.tb thead th{background:color-mix(in srgb,var(--a) 8%,var(--card))}
+.note{font-size:.86em;color:var(--mut);border-left:3px solid var(--pb);padding-left:.8rem;margin-top:1.6rem}

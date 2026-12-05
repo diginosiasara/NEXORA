@@ -27,7 +27,7 @@ create table nx_lessons(lesson_id integer primary key, course_id integer not nul
 create table nx_quiz_questions(question_id integer primary key, course_id integer not null, sort_order integer, prompt text, options text, answer integer, explanation text);
 create table nx_wiki_articles(article_id integer primary key, category text, term text unique, emoji text, definition text, example text, fun_fact text);
 create table nx_unit_sections(section_id integer primary key, course_id integer, sort_order integer, title text, content_md text);
-create table nx_knowledge_chunks(chunk_id integer primary key, source_type text, source_ref text, unit_no integer, section_no integer, chunk_text text);
+create table nx_knowledge_chunks(chunk_id integer primary key, source_type text, source_ref text, unit_no integer, section_no integer, chunk_text text, section_id integer);
 create virtual table nx_chunks_fts using fts5(chunk_text, tokenize='unicode61 remove_diacritics 2');
 create table nx_lesson_completions(user_id integer, lesson_key text, completed_at text default current_timestamp, primary key(user_id, lesson_key));
 create table nx_section_reads(user_id integer, section_key text, read_at text default current_timestamp, primary key(user_id, section_key));
@@ -60,6 +60,7 @@ def init_db(reset=False):
         for col, ddl in [("color", "text"), ("status", "text default 'PUBLISHED'"), ("sort_order", "integer default 0")]:
             if col not in ccols: c.execute(f"alter table nx_courses add column {col} {ddl}")
         if not c.execute("select 1 from nx_lessons").fetchone(): seed_curriculum(c, _COURSES); migrate_keys(c)   # bases creadas antes del gestor de cursos
+        migrate_sections(c)                                                                                        # bases anteriores al editor de temario
         c.commit(); c.close(); return False
     c = conn(); c.executescript(SCHEMA)
     data = json.load(open(os.path.join(HERE, "data", "data.json"), encoding="utf-8"))
@@ -72,20 +73,44 @@ def init_db(reset=False):
         c.execute("insert into nx_wiki_articles(category,term,emoji,definition,example,fun_fact) values (?,?,?,?,?,?)", (t["cat"], t["term"], t["emoji"], t["def"], t["example"], t["fact"]))
         c.execute("insert into nx_knowledge_chunks(source_type,source_ref,chunk_text) values ('WIKI',?,?)", (f"Wiki · {t['term']}", f"{t['term']}: {t['def']} {t['example']}"))
     for u, secs in enumerate(units, 1):
-        for i, s in enumerate(secs):
-            c.execute("insert into nx_unit_sections(course_id,sort_order,title,content_md) values (?,?,?,?)", (u, i + 1, s["title"], s["md"]))
-            buf = ""
-            def put(txt):
-                c.execute("insert into nx_knowledge_chunks(source_type,source_ref,unit_no,section_no,chunk_text) values ('UNIT',?,?,?,?)", (f"Unidad {u} · {s['title']}", u, i, txt))
-            for p in s["md"].split("\n\n"):
-                buf = (buf + "\n" + p).strip()
-                if len(buf) > 1100: put(buf); buf = ""
-            if len(buf) > 60: put(buf)
+        for i, sec in enumerate(secs):
+            sid = c.execute("insert into nx_unit_sections(course_id,sort_order,title,content_md) values (?,?,?,?)", (u, i + 1, sec["title"], sec["md"])).lastrowid
+            add_section_chunks(c, u, sid, i + 1, sec["title"], sec["md"], fts=False)
     c.execute("insert into nx_chunks_fts(rowid,chunk_text) select chunk_id,chunk_text from nx_knowledge_chunks")
     c.commit(); c.close(); return True
 
 # ---------- lógica de negocio (equivale a los paquetes PL/SQL) ----------
 class NotFound(Exception): pass
+def chunk_md(md):
+    out, buf = [], ""
+    for p in md.split("\n\n"):
+        buf = (buf + "\n" + p).strip()
+        if len(buf) > 1100: out.append(buf); buf = ""
+    if len(buf) > 60: out.append(buf)
+    return out
+def add_section_chunks(c, cid, sid, order, title, md, fts=True):
+    """Fragmentos de recuperación (RAG) de una sección; el tutor cita «Unidad N · título»."""
+    for txt in chunk_md(md):
+        cur = c.execute("insert into nx_knowledge_chunks(source_type,source_ref,unit_no,section_no,section_id,chunk_text) values ('UNIT',?,?,?,?,?)", (f"Unidad {cid} · {title}", cid, order - 1, sid, txt))
+        if fts: c.execute("insert into nx_chunks_fts(rowid,chunk_text) values (?,?)", (cur.lastrowid, txt))
+def drop_section_chunks(c, sid):
+    for (ch,) in c.execute("select chunk_id from nx_knowledge_chunks where section_id=?", (sid,)).fetchall():
+        c.execute("delete from nx_chunks_fts where rowid=?", (ch,)); c.execute("delete from nx_knowledge_chunks where chunk_id=?", (ch,))
+def sync_chunk_orders(c, cid):
+    for sid, order in c.execute("select section_id, sort_order from nx_unit_sections where course_id=?", (cid,)).fetchall():
+        c.execute("update nx_knowledge_chunks set section_no=? where section_id=?", (order - 1, sid))
+def migrate_sections(c):
+    """Bases anteriores: fragmentos enlazados a su sección y lecturas 'u:i' -> 'S<id>' (estable al reordenar o editar)."""
+    if "section_id" not in [r[1] for r in c.execute("pragma table_info(nx_knowledge_chunks)")]: c.execute("alter table nx_knowledge_chunks add column section_id integer")
+    c.execute("update nx_knowledge_chunks set section_id=(select s.section_id from nx_unit_sections s where s.course_id=nx_knowledge_chunks.unit_no and s.sort_order=nx_knowledge_chunks.section_no+1) where source_type='UNIT' and section_id is null")
+    for (k,) in c.execute("select section_key from nx_section_reads where section_key like '%:%'").fetchall():
+        m = re.fullmatch(r"(\d+):(\d+)", k); r = c.execute("select section_id from nx_unit_sections where course_id=? and sort_order=?", (int(m[1]), int(m[2]) + 1)).fetchone() if m else None
+        if r: c.execute("update or ignore nx_section_reads set section_key=? where section_key=?", ("S%d" % r[0], k))
+def units_payload(c, drafts):
+    out = {}
+    for (cid,) in c.execute("select course_id from nx_courses where (?=1 or status='PUBLISHED') order by sort_order,course_id", (1 if drafts else 0,)).fetchall():
+        out[f"c{cid}"] = [{"id": s["section_id"], "title": s["title"], "md": s["content_md"]} for s in c.execute("select * from nx_unit_sections where course_id=? order by sort_order,section_id", (cid,))]
+    return out
 def seed_curriculum(c, courses):
     for i, co in enumerate(courses, 1):
         c.execute("update nx_courses set color=?, status='PUBLISHED', sort_order=? where course_id=?", (co.get("color"), i, i))
@@ -107,7 +132,7 @@ def courses_payload(c, drafts):
             "lessons": [{"id": l["lesson_id"], "title": l["title"], "bullets": json.loads(l["bullets"] or "[]"), "example": l["example"] or "", "retro": l["takeaway"] or ""} for l in c.execute("select * from nx_lessons where course_id=? order by sort_order,lesson_id", (cid,))],
             "quiz": [{"id": q["question_id"], "q": q["prompt"], "options": json.loads(q["options"]), "answer": q["answer"], "why": q["explanation"] or ""} for q in c.execute("select * from nx_quiz_questions where course_id=? order by sort_order,question_id", (cid,))]})
     return out
-CMS_PATHS = {"/api/course/save", "/api/course/delete", "/api/lesson/save", "/api/lesson/delete", "/api/lesson/move", "/api/question/save", "/api/question/delete"}
+CMS_PATHS = {"/api/section/save", "/api/section/delete", "/api/section/move", "/api/course/import", "/api/course/save", "/api/course/delete", "/api/lesson/save", "/api/lesson/delete", "/api/lesson/move", "/api/question/save", "/api/question/delete"}
 def _s(d, k, lo, hi, nm):
     v = str(d.get(k) or "").strip()
     if not lo <= len(v) <= hi: raise ValueError(f"{nm}: entre {lo} y {hi} caracteres")
@@ -132,8 +157,63 @@ def _owned(c, table, idcol, rid, cid):
 def _renumber(c, table, idcol, cid):
     for n, (i,) in enumerate(c.execute(f"select {idcol} from {table} where course_id=? order by sort_order,{idcol}", (cid,)).fetchall(), 1):
         c.execute(f"update {table} set sort_order=? where {idcol}=?", (n, i))
+def export_course(c, cid):
+    x = next((x for x in courses_payload(c, True) if x["course_id"] == cid), None)
+    if not x: raise NotFound("curso no encontrado")
+    return {"nexora_course": 1, "title": x["title"], "description": x["desc"], "emoji": x["emoji"], "color": x["color"],
+            "lessons": [{"title": l["title"], "bullets": l["bullets"], "example": l["example"], "takeaway": l["retro"]} for l in x["lessons"]],
+            "questions": [{"prompt": q["q"], "options": q["options"], "answer": q["answer"], "explanation": q["why"]} for q in x["quiz"]]}
+def import_course(c, d, who):
+    """Crea un curso NUEVO en borrador desde un archivo exportado. Se valida todo antes de escribir nada."""
+    if not isinstance(d, dict) or d.get("nexora_course") != 1: raise ValueError("Archivo no válido: no es un curso de NEXORA (falta nexora_course: 1)")
+    color = str(d.get("color") or "#7C3AED")
+    if not re.fullmatch(r"#[0-9A-Fa-f]{6}", color): raise ValueError("Color no válido")
+    head = (_s(d, "title", 3, 120, "Título"), _s(d, "description", 0, 500, "Descripción"), _s(d, "emoji", 0, 8, "Emoji") or "📘")
+    ls, qs = d.get("lessons") or [], d.get("questions") or []
+    if not isinstance(ls, list) or not isinstance(qs, list) or len(ls) > 50 or len(qs) > 100: raise ValueError("Demasiadas lecciones (máximo 50) o preguntas (máximo 100)")
+    L, Q = [], []
+    for i, l in enumerate(ls, 1):
+        try:
+            if not isinstance(l, dict): raise ValueError("formato no válido")
+            L.append((_s(l, "title", 3, 200, "Título"), json.dumps(_list(l, "bullets", 0, 8, 300, "Puntos clave"), ensure_ascii=False), _s(l, "example", 0, 1000, "Ejemplo"), _s(l, "takeaway", 0, 500, "Recuerda")))
+        except ValueError as e: raise ValueError(f"Lección {i}: {e}")
+    for i, q in enumerate(qs, 1):
+        try:
+            if not isinstance(q, dict): raise ValueError("formato no válido")
+            opts = _list(q, "options", 2, 4, 300, "Opciones"); ans = _int(q, "answer")
+            if not 0 <= ans < len(opts): raise ValueError("la opción correcta no existe")
+            Q.append((_s(q, "prompt", 5, 500, "Pregunta"), json.dumps(opts, ensure_ascii=False), ans, _s(q, "explanation", 0, 500, "Explicación")))
+        except ValueError as e: raise ValueError(f"Pregunta {i}: {e}")
+    cid = c.execute("insert into nx_courses(code,title,description,emoji,color,status,sort_order) values (?,?,?,?,?,'DRAFT',(select coalesce(max(sort_order),0)+1 from nx_courses))", ("X" + secrets.token_hex(3), *head, color)).lastrowid
+    for n, l in enumerate(L, 1): c.execute("insert into nx_lessons(course_id,sort_order,title,bullets,example,takeaway) values (?,?,?,?,?,?)", (cid, n, *l))
+    for n, q in enumerate(Q, 1): c.execute("insert into nx_quiz_questions(course_id,sort_order,prompt,options,answer,explanation) values (?,?,?,?,?,?)", (cid, n, *q))
+    audit(c, "COURSE_IMPORT", "curso", f"{cid} {head[0][:60]} ({len(L)} lecciones, {len(Q)} preguntas)", who)
+    return {"course_id": int(cid), "lessons": len(L), "questions": len(Q)}
 def cms(c, p, d, who):
     """Gestor de cursos: solo DOCENTE y ADMIN (lo comprueba el manejador)."""
+    if p == "/api/course/import": return import_course(c, d.get("data"), who)
+    if p == "/api/section/save":
+        cid = _int(d, "course_id"); _course(c, cid); title, md = _s(d, "title", 3, 300, "Título"), _s(d, "content", 10, 100_000, "Contenido"); sid = d.get("section_id")
+        if sid:
+            sid = int(sid); _owned(c, "nx_unit_sections", "section_id", sid, cid)
+            c.execute("update nx_unit_sections set title=?,content_md=? where section_id=?", (title, md, sid)); drop_section_chunks(c, sid)     # el tutor deja de citar el texto antiguo
+        else: sid = c.execute("insert into nx_unit_sections(course_id,sort_order,title,content_md) values (?,(select coalesce(max(sort_order),0)+1 from nx_unit_sections where course_id=?),?,?)", (cid, cid, title, md)).lastrowid
+        add_section_chunks(c, cid, sid, c.execute("select sort_order from nx_unit_sections where section_id=?", (sid,)).fetchone()[0], title, md)
+        audit(c, "SECTION_SAVE", "sección", f"{sid} {title[:60]}", who); return {"section_id": int(sid)}
+    if p == "/api/section/delete":
+        sid = _int(d, "section_id"); cid = _owned(c, "nx_unit_sections", "section_id", sid, None)
+        drop_section_chunks(c, sid); c.execute("delete from nx_section_reads where section_key=?", ("S%d" % sid,)); c.execute("delete from nx_unit_sections where section_id=?", (sid,))
+        _renumber(c, "nx_unit_sections", "section_id", cid); sync_chunk_orders(c, cid); audit(c, "SECTION_DELETE", "sección", str(sid), who); return {"ok": True}
+    if p == "/api/section/move":
+        sid, step = _int(d, "section_id"), _int(d, "dir")
+        if step not in (-1, 1): raise ValueError("dir debe ser -1 o 1")
+        cid = _owned(c, "nx_unit_sections", "section_id", sid, None); ids = [r[0] for r in c.execute("select section_id from nx_unit_sections where course_id=? order by sort_order,section_id", (cid,))]
+        i = ids.index(sid); j = i + step
+        if 0 <= j < len(ids):
+            ids[i], ids[j] = ids[j], ids[i]
+            for n, x in enumerate(ids, 1): c.execute("update nx_unit_sections set sort_order=? where section_id=?", (n, x))
+            sync_chunk_orders(c, cid)
+        audit(c, "SECTION_MOVE", "sección", f"{sid} {step:+d}", who); return {"ok": True}
     if p == "/api/course/save":
         title, desc, emoji = _s(d, "title", 3, 120, "Título"), _s(d, "description", 0, 500, "Descripción"), _s(d, "emoji", 0, 8, "Emoji") or "📘"
         color, status = str(d.get("color") or "#7C3AED"), d.get("status", "DRAFT")
@@ -348,9 +428,9 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store"); self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("X-Frame-Options", "DENY")
         for k, v in (extra or {}).items(): self.send_header(k, v)
         self.end_headers(); self.wfile.write(body)
-    def body(self):
+    def body(self, limit=100_000):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 100_000: raise ValueError("cuerpo demasiado grande")
+        if n > limit: raise ValueError("cuerpo demasiado grande")
         if n and "application/json" not in (self.headers.get("Content-Type") or ""): raise ValueError("se requiere application/json")
         return json.loads(self.rfile.read(n) or b"{}")
     def me(self, c):
@@ -383,6 +463,7 @@ class H(BaseHTTPRequestHandler):
                         term = "%" + q.get("q", [""])[0] + "%"; cat = q.get("cat", [""])[0]
                         return self.send(200, [dict(r) for r in c.execute("select * from nx_wiki_articles where (term like ? or definition like ?) and (?='' or category=?)", (term, term, cat, cat))])
                     if p == "/api/search": return self.send(200, retrieve(c, q.get("q", [""])[0], 6))
+                    if p == "/api/units": return self.send(200, units_payload(c, bool(me and {"DOCENTE", "ADMIN"} & set(me["roles"]))))
                     if p == "/api/courses": return self.send(200, courses_payload(c, bool(me and {"DOCENTE", "ADMIN"} & set(me["roles"]))))
                     if not self.need(me): return
                     if p == "/api/state": return self.send(200, state(c, me["user_id"]))
@@ -392,6 +473,12 @@ class H(BaseHTTPRequestHandler):
                             out[t] = [dict(r) for r in c.execute(f"select * from {t} where {col}=?", (uid,))]
                         audit(c, "EXPORT_DATA", "usuario", "", me["username"]); c.commit()
                         return self.send(200, out, extra={"Content-Disposition": "attachment; filename=mis-datos-nexora.json"})
+                    if p == "/api/course/export":
+                        if not self.need(me, "DOCENTE", "ADMIN"): return
+                        try: cid = int(q.get("id", [""])[0])
+                        except ValueError: return self.send(400, {"error": "id no válido"})
+                        data = export_course(c, cid); audit(c, "COURSE_EXPORT", "curso", str(cid), me["username"]); c.commit()
+                        return self.send(200, data, extra={"Content-Disposition": f"attachment; filename=curso-{cid}.json"})
                     if p == "/api/teacher/overview":
                         if not self.need(me, "DOCENTE", "ADMIN"): return
                         studs = []
@@ -419,6 +506,7 @@ class H(BaseHTTPRequestHandler):
                             "ai": ollama_model() or "extractivo (Ollama no detectado en " + OLLAMA + ")", "db": DB})
                 finally: c.close()
             return self.send(404, {"error": "no encontrado"})
+        except NotFound as e: return self.send(404, {"error": str(e)})
         except Exception as e: return self.send(500, {"error": str(e)})
     def static(self, p, folder="content"):
         rel = unquote(p[len(folder) + 2:]); base = os.path.realpath(os.path.join(ROOT, folder)); full = os.path.realpath(os.path.join(base, rel))
@@ -441,7 +529,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         p = urlparse(self.path).path
         try:
-            d = self.body()
+            d = self.body(400_000 if p in ("/api/course/import", "/api/section/save") else 100_000)
             with LOCK:
                 c = conn()
                 try:
@@ -490,7 +578,7 @@ class H(BaseHTTPRequestHandler):
                             add_points(c, uid, 10, "LESSON", k); c.execute("insert into nx_learning_events(user_id,verb,object_type,object_id) values (?,?,?,?)", (uid, "completed", "lesson", k))
                     elif p == "/api/section/read":
                         k = str(d.get("key", ""))
-                        if not re.fullmatch(r"[1-4]:\d{1,3}", k): return self.send(400, {"error": "clave no válida"})
+                        if not re.fullmatch(r"S\d{1,9}", k) or not c.execute("select 1 from nx_unit_sections s join nx_courses o on o.course_id=s.course_id where s.section_id=? and o.status='PUBLISHED'", (int(k[1:]),)).fetchone(): return self.send(400, {"error": "clave no válida"})
                         if c.execute("insert or ignore into nx_section_reads(user_id,section_key) values (?,?)", (uid, k)).rowcount: add_points(c, uid, 2, "READ", k)
                     elif p == "/api/quiz/submit":   # el servidor corrige: el navegador solo envía las opciones elegidas
                         k = str(d.get("course", "")); ans = d.get("answers"); mc = re.fullmatch(r"c(\d{1,9})", k)

@@ -1,5 +1,5 @@
 # NEXORA · Resumen ejecutivo
-*Intelligent Learning Ecosystem · informe de 01/12/2026 · versión 0.11.0*
+*Intelligent Learning Ecosystem · informe de 01/12/2026 · versión 0.14.0*
 
 ## En una frase
 NEXORA es una plataforma de formación online con campus visual, wiki, cursos, juegos y un tutor con IA que responde solo con el contenido del temario y cita su origen. Hoy es un **prototipo funcional para demostración y desarrollo**, no un producto listo para personas reales.
@@ -15,7 +15,7 @@ NEXORA es una plataforma de formación online con campus visual, wiki, cursos, j
 |---|---|
 | Campus personal: puntos, nivel, progreso, competencias | Funciona |
 | Wiki: 24 fichas, 6 categorías, buscador; docentes pueden crear, editar y borrar | Funciona |
-| Academia: 4 unidades, 14 lecciones, 12 preguntas y el temario íntegro (74 secciones); docentes crean y editan cursos, lecciones y preguntas | Funciona |
+| Academia: 4 unidades, 14 lecciones, 12 preguntas y el temario íntegro (74 secciones); docentes crean, editan, importan y exportan cursos, lecciones, preguntas y el texto de las unidades | Funciona |
 | Juegos: quiz relámpago y memoria (otros del prototipo original sin migrar) | Parcial |
 | Tutor IA con búsqueda en el temario y origen citado | Funciona; con Ollama o en modo extractivo (sin IA generativa) |
 | Cuentas y roles (alumnado, docente, administrador), recuperación y cambio de contraseña | Funciona |
@@ -27,8 +27,8 @@ NEXORA es una plataforma de formación online con campus visual, wiki, cursos, j
 
 ## Cifras clave
 - **4** unidades, **74** secciones de texto íntegro (≈ 498 000 caracteres) a partir de ≈ 83 000 palabras en PDF.
-- **35** endpoints de API; **29** tablas Oracle y **7** paquetes PL/SQL; **3** roles.
-- **16** pruebas automáticas del servidor, todas correctas, más pruebas de interfaz con navegador simulado.
+- **41** endpoints de API; **29** tablas Oracle y **7** paquetes PL/SQL; **3** roles.
+- **27** pruebas automáticas (19 del servidor y 8 de construcción del frontend) más 12 guiones de interfaz del servidor, todas correctas, más pruebas de interfaz con navegador simulado.
 - **14** documentos en `doc/` (≈ 5 500 palabras).
 
 ## Cómo está construido (en 30 segundos)
@@ -70,7 +70,7 @@ Contraseñas con PBKDF2, sesiones revocables, permisos por rol comprobados en el
 
 ## Recomendación y siguientes pasos
 1. Validar el esquema Oracle en una instancia real y corregir lo necesario.
-2. Ampliar el gestor de cursos (texto de las unidades, importación y exportación).
+2. Ampliar el gestor de cursos (texto de las unidades, importación y exportación ya existen para cursos).
 3. Revisión editorial del temario y confirmación de licencia.
 4. Aplicación APEX usando la API actual como contrato.
 5. RAG vectorial y agentes especializados con herramientas limitadas.

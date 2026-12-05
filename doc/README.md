@@ -16,6 +16,7 @@ Intelligent Learning Ecosystem · NEX (conexión) + ORA (conocimiento, origen, i
 | [10-usuarios.md](10-usuarios.md) | **Usuarios, roles, cuentas y datos personales** |
 | [11-roadmap.md](11-roadmap.md) | Próximos pasos |
 | [12-publicar-en-la-web.md](12-publicar-en-la-web.md) | Publicar la portada y el campus en la web |
+| [13-desarrollo-frontend.md](13-desarrollo-frontend.md) | Código fuente modular del frontend, construcción y pruebas |
 | [CHANGELOG.md](CHANGELOG.md) | Historial de cambios |
 
 Inicio rápido: `lanzar.bat` (Windows) o `./lanzar.sh` (Linux/macOS) en la raíz del repositorio.

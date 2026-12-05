@@ -1,0 +1,25 @@
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:calc(16px*var(--fs))/1.55 "Inter","Segoe UI Variable","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a,button,input,textarea{font:inherit}a{color:var(--a)}
+:focus-visible{outline:3px solid var(--c);outline-offset:2px;border-radius:8px}
+h1,h2,h3{line-height:1.2;letter-spacing:-.015em}h1{font-size:clamp(1.6rem,3.4vw,2.3rem);margin:.2em 0 .4em}h2{font-size:1.3rem;margin:1.8rem 0 .7rem}h3{margin:.3rem 0 .4rem}
+header{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .8rem;padding:.55rem 1rem}
+.brand{display:flex;align-items:center;gap:.65rem;font-weight:800;letter-spacing:.14em;font-size:1.05rem}
+.brand img{width:42px;height:42px;border-radius:12px;box-shadow:0 4px 14px rgba(37,99,235,.35)}
+.brand small{display:block;font-weight:500;letter-spacing:0;color:var(--mut);font-size:.68em}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;background:var(--card);border-top:1px solid var(--line);padding:.3rem .3rem calc(.3rem + env(safe-area-inset-bottom,0px))}
+nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:.1rem;font-size:.72rem;padding:.4rem .2rem;border-radius:14px;border:1px solid transparent;background:none;color:var(--mut);cursor:pointer;font-weight:600}
+nav button[aria-current="page"]{color:var(--on);background:linear-gradient(135deg,var(--pa),var(--pb))}
+nav button svg{width:22px;height:22px}
+#srv{max-width:60vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tools{display:flex;gap:.25rem;align-items:center;margin-left:auto}
+.tools button{background:none;border:1px solid var(--line);color:var(--ink);min-width:2.5rem;min-height:2.5rem;border-radius:12px;cursor:pointer}
+.tools button[aria-pressed="true"]{background:var(--pa);color:var(--on);border-color:transparent}
+main{max-width:1080px;margin:0 auto;padding:1.3rem 1rem 6.5rem}
+main>*{animation:rise .35s ease both}@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+@media (min-width:900px){body{padding-left:260px}
+ header{position:fixed;inset:0 auto 0 0;width:260px;flex-direction:column;align-items:stretch;flex-wrap:nowrap;border-right:1px solid var(--line);border-bottom:0;padding:1.2rem .9rem;overflow:auto;gap:.6rem}
+ nav{position:static;flex-direction:column;flex:1;border:0;padding:.8rem 0;background:none;gap:.2rem}
+ nav button{flex:none;flex-direction:row;gap:.75rem;font-size:1rem;padding:.7rem .9rem;justify-content:flex-start}
+ .tools{margin:0;justify-content:space-between;flex-wrap:wrap}#srv{max-width:none}main{padding-bottom:3rem}}

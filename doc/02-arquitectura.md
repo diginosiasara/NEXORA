@@ -50,6 +50,8 @@ El campus sólo conoce el contrato REST. Cambiar de simulador a Oracle no exige 
 | `POST /api/wiki/save` · `wiki/delete` | DOCENTE, ADMIN | gestor de fichas (reindexa el RAG) |
 | `GET /api/courses` | público (borradores solo DOCENTE, ADMIN) | cursos, lecciones y preguntas |
 | `POST /api/course/save` · `course/delete` · `lesson/save` · `lesson/delete` · `lesson/move` · `question/save` · `question/delete` | DOCENTE, ADMIN | gestor de cursos |
+| `GET /api/course/export` · `POST /api/course/import` | DOCENTE, ADMIN | exportar e importar cursos en JSON |
+| `GET /api/units` · `POST /api/section/save` · `section/delete` · `section/move` | público (borradores: DOCENTE, ADMIN) / DOCENTE, ADMIN | texto de las unidades (temario) |
 | `GET /api/state` | sesión | puntos, nivel, lecciones, secciones |
 | `POST /api/lesson/complete` · `section/read` · `quiz/submit` · `points` | sesión | progreso (puntos calculados en servidor; el cuestionario se corrige allí) |
 | `POST /api/chat` | sesión | tutor con RAG |

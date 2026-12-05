@@ -4,7 +4,9 @@ NEX (conexión) + ORA (conocimiento, origen, inteligencia). Plataforma E-Learnin
 ## Qué contiene este repositorio
 | Carpeta | Contenido |
 |---|---|
+| `frontend/src/`, `frontend/build.py` | **Código fuente modular del campus y de la portada** y su script de construcción (ver `doc/13-desarrollo-frontend.md`) |
 | `index.html` | **Página de presentación** con acceso al campus (se sirve en `/`; también publicable como sitio estático) |
+| `tests/` | `test_server.py` (servidor), `test_build.py` (construcción del frontend), `ui/` (guiones de interfaz con jsdom) y `database/` (prueba de humo de PL/SQL) |
 | `doc/` | **Documentación completa** (índice en `doc/README.md`; empieza por `doc/00-resumen-ejecutivo.md`), incluido el informe de usuarios `doc/10-usuarios.md` |
 | `database/` | Esquema Oracle (27 tablas, 3 vistas), paquetes PL/SQL, datos semilla (24 artículos wiki, 4 cursos, 14 lecciones, 12 preguntas, 6 agentes IA) |
 | `frontend/nexora.html` | Campus navegable autónomo (Campus, Wiki, Academia, Juegos, Tutor IA) con accesibilidad |

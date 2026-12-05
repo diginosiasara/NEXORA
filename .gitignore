@@ -6,3 +6,6 @@ __pycache__/
 *.pyc
 # Multimedia pesado (131 MB): no se usa en el campus web; descomenta la siguiente línea si quieres versionarlo (mejor con Git LFS)
 content/multimedia/
+# Pruebas de interfaz y salidas generadas
+tests/ui/node_modules/
+dist/

@@ -1,0 +1,1 @@
+{ "name": "nexora-ui-tests", "private": true, "description": "Pruebas de interfaz con jsdom (DOM simulado, no un navegador real)", "devDependencies": { "jsdom": "^31.0.0" } }

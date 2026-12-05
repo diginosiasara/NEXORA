@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NEXORA · Intelligent Learning Ecosystem</title>
+<meta name="description" content="NEXORA reúne campus, wiki, cursos, juegos y un tutor con IA que cita sus fuentes. Prueba el campus en la web.">
+<meta name="theme-color" content="#0B1160">
+<script>document.documentElement.classList.add("js")</script>
+<link rel="icon" href="data:image/png;base64,__ICON__">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#F3F5FF;--card:#fff;--ink:#0E1240;--mut:#4B5278;--line:#DCE1F6;--a:#2563EB;--b:#7C3AED;--c:#0891B2;--ok:#0F766E;--warn:#B45309;--shadow:0 1px 2px rgba(14,18,64,.06),0 10px 30px rgba(14,18,64,.07)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#070A24;--card:#10164A;--ink:#EEF0FF;--mut:#B6BCE6;--line:#2A3170;--a:#7DB2FF;--b:#B79BFF;--c:#22D3EE;--ok:#2DD4BF;--warn:#FBBF24;--shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35)}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#070A24;--card:#10164A;--ink:#EEF0FF;--mut:#B6BCE6;--line:#2A3170;--a:#7DB2FF;--b:#B79BFF;--c:#22D3EE;--ok:#2DD4BF;--warn:#FBBF24;--shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35)}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:5rem}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.6 "Inter","Segoe UI Variable","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--a)}:focus-visible{outline:3px solid var(--c);outline-offset:3px;border-radius:8px}
+.sr{position:absolute;left:-9999px}.sr:focus{left:1rem;top:1rem;z-index:50;background:var(--card);padding:.6rem 1rem;border-radius:10px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 1.1rem}
+header{position:sticky;top:env(safe-area-inset-top,0px);z-index:10;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:1rem;padding-top:.6rem;padding-bottom:.6rem}
+.brand{display:flex;align-items:center;gap:.6rem;font-weight:800;letter-spacing:.14em;text-decoration:none;color:var(--ink)}
+.brand img{width:38px;height:38px;border-radius:11px;box-shadow:0 4px 14px rgba(37,99,235,.35)}
+header nav{display:flex;gap:1.1rem;margin-left:auto;align-items:center}header nav a{color:var(--mut);text-decoration:none;font-weight:600}header nav a:hover{color:var(--ink)}
+@media (max-width:760px){header nav a:not(.btn){display:none}}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;background:linear-gradient(135deg,#2563EB,#7C3AED);color:#fff!important;text-decoration:none;font-weight:700;border:0;border-radius:14px;padding:.8rem 1.4rem;min-height:2.9rem;cursor:pointer;box-shadow:0 8px 24px rgba(37,99,235,.3)}
+.btn:hover{filter:brightness(1.08)}.btn.alt{background:none;color:var(--ink)!important;border:1px solid var(--line);box-shadow:none}.btn.sm{padding:.5rem 1rem;min-height:2.4rem;box-shadow:none}
+.hero{padding:clamp(2.2rem,6vw,4.5rem) 0 2rem;display:grid;grid-template-columns:1.05fr .95fr;gap:2.5rem;align-items:center}
+@media (max-width:900px){.hero{grid-template-columns:1fr}}
+.eyebrow{font-size:.8rem;letter-spacing:.16em;text-transform:uppercase;font-weight:800;color:var(--c);margin:0}
+h1{font-size:clamp(2rem,5vw,3.3rem);line-height:1.08;letter-spacing:-.03em;margin:.4rem 0 1rem}h1 em{font-style:normal;background:linear-gradient(90deg,var(--a),var(--b));-webkit-background-clip:text;background-clip:text;color:transparent}
+@media (forced-colors:active){h1 em{color:inherit;background:none}}
+.lead{font-size:1.15rem;color:var(--mut);max-width:52ch;margin:0 0 1.4rem}
+.cta{display:flex;flex-wrap:wrap;gap:.7rem}
+.status{display:inline-flex;gap:.5rem;align-items:center;margin-top:1.1rem;padding:.4rem .9rem;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:.88rem;color:var(--mut)}
+.status::before{content:"";width:.6rem;height:.6rem;border-radius:50%;background:var(--warn)}.status.on::before{background:var(--ok)}
+.mock{border-radius:20px;border:1px solid var(--line);background:var(--card);box-shadow:var(--shadow);overflow:hidden}
+.mock .bar{display:flex;gap:.35rem;padding:.6rem .8rem;border-bottom:1px solid var(--line)}.mock .bar i{width:.65rem;height:.65rem;border-radius:50%;background:var(--line)}
+.mock .body{display:grid;grid-template-columns:64px 1fr;min-height:300px}
+.mock .side{border-right:1px solid var(--line);padding:.8rem .6rem;display:grid;gap:.5rem;align-content:start}.mock .side i{height:34px;border-radius:10px;background:var(--line)}.mock .side i:first-child{background:linear-gradient(135deg,#2563EB,#7C3AED)}
+.mock .main{padding:.9rem;display:grid;gap:.7rem}
+.mock .top{border-radius:14px;padding:1rem;color:#fff;display:flex;justify-content:space-between;align-items:center;background:radial-gradient(300px 120px at 90% -20%,rgba(34,211,238,.45),transparent 60%),linear-gradient(120deg,#0B1160,#3B1C8C)}
+.mock .top b{display:block;font-size:1.05rem}.mock .top small{color:#C8CEFF}
+.ring{width:64px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:.9rem;position:relative;background:conic-gradient(#22D3EE 62%,rgba(255,255,255,.2) 0)}.ring::before{content:"";position:absolute;inset:7px;border-radius:50%;background:#0F1670}.ring span{position:relative}
+.mock .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}.mock .cards div{border:1px solid var(--line);border-top:4px solid var(--k);border-radius:12px;padding:.6rem;font-size:.74rem;color:var(--mut)}.mock .cards b{display:block;color:var(--ink);font-size:.82rem}
+.mock .chat{display:grid;gap:.4rem;font-size:.76rem}.mock .chat span{padding:.45rem .7rem;border-radius:12px;width:fit-content;max-width:90%}.mock .q{justify-self:end;background:linear-gradient(135deg,#2563EB,#7C3AED);color:#fff}.mock .r{border:1px solid var(--line)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.8rem;margin:1.5rem 0}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1rem 1.2rem;box-shadow:var(--shadow)}.stat b{display:block;font-size:2rem;line-height:1.1;color:var(--a)}.stat span{color:var(--mut);font-size:.9rem}
+section{padding:2.4rem 0}h2{font-size:clamp(1.5rem,3vw,2.1rem);letter-spacing:-.02em;margin:0 0 .5rem}.sub{color:var(--mut);max-width:62ch;margin:0 0 1.6rem}
+.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1.2rem;box-shadow:var(--shadow);border-top:5px solid var(--k,var(--a))}
+.card h3{margin:.5rem 0 .3rem;font-size:1.12rem}.card p{margin:.3rem 0;color:var(--mut)}.ico{display:inline-grid;place-items:center;width:2.8rem;height:2.8rem;border-radius:14px;font-size:1.5rem;background:color-mix(in srgb,var(--k,var(--a)) 16%,var(--card))}
+.card.plain{border-top-width:1px}.card ul{margin:.5rem 0 0;padding-left:1.1rem;color:var(--mut)}.card li{margin:.25rem 0}
+code,pre{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:.88em}pre{background:color-mix(in srgb,var(--a) 8%,var(--card));border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem;overflow-x:auto;margin:.6rem 0}
+.tbl{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:520px;background:var(--card);border:1px solid var(--line);border-radius:14px}th,td{padding:.65rem .9rem;text-align:left;border-bottom:1px solid var(--line)}thead th{background:color-mix(in srgb,var(--a) 8%,var(--card))}
+.tag{display:inline-block;border-radius:999px;padding:.1rem .7rem;font-size:.8rem;font-weight:700;border:1px solid currentColor}.tag.ok{color:var(--ok)}.tag.mid{color:var(--warn)}.tag.no{color:var(--mut)}
+.flow{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.8rem 0}.flow span{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.5rem .9rem}.flow i{color:var(--mut);font-style:normal}
+.notice{border-left:4px solid var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--card));border-radius:0 12px 12px 0;padding:.8rem 1rem;margin-top:1.2rem}
+footer{border-top:1px solid var(--line);margin-top:2rem;padding:2rem 0 3rem;color:var(--mut);font-size:.92rem}footer .wrap{display:grid;gap:.6rem}footer a{margin-right:1rem}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+body{overflow-x:hidden}.hero{position:relative;isolation:isolate}
+.orb{position:absolute;border-radius:50%;filter:blur(70px);opacity:.3;pointer-events:none;z-index:-1}.orb.a{width:340px;height:340px;background:#2563EB;top:-90px;left:-100px;animation:float 14s ease-in-out infinite}.orb.b{width:300px;height:300px;background:#7C3AED;right:-70px;top:60px;animation:float 18s ease-in-out infinite reverse}@keyframes float{50%{transform:translate(30px,24px)}}
+.badges{display:flex;flex-wrap:wrap;gap:.5rem;margin:.2rem 0 1.1rem}.badges span{font-size:.85rem;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:.2rem .85rem;color:var(--mut)}
+.js .reveal{opacity:0;transform:translateY(14px);transition:opacity .6s ease,transform .6s ease}.js .reveal.in{opacity:1;transform:none}
+.steps{counter-reset:s;display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}.step{counter-increment:s;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1.2rem;box-shadow:var(--shadow)}.step::before{content:counter(s);display:grid;place-items:center;width:2.4rem;height:2.4rem;border-radius:50%;background:linear-gradient(135deg,#2563EB,#7C3AED);color:#fff;font-weight:800;margin-bottom:.6rem}.step h3{margin:.2rem 0}.step p{margin:.3rem 0;color:var(--mut)}
+details.faq{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.1rem 1rem;margin:.6rem 0}details.faq summary{cursor:pointer;font-weight:700;padding:.75rem 0}details.faq p{color:var(--mut);margin:0 0 .9rem}
+.copy{display:flex;gap:.5rem;align-items:center;margin:.5rem 0}.copy pre{flex:1;margin:0}.lbl{font-size:.82rem;color:var(--mut);margin:.7rem 0 0}.copied{min-height:1.3rem;color:var(--ok);font-size:.88rem;margin:.2rem 0 0}
+.menu{display:none;position:relative}.menu summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:12px;padding:.45rem .85rem;font-weight:700;background:var(--card)}.menu summary::-webkit-details-marker{display:none}
+.menu-panel{position:absolute;right:0;top:calc(100% + .4rem);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.5rem;display:grid;min-width:210px;box-shadow:var(--shadow)}.menu-panel a{padding:.65rem .8rem;color:var(--ink);text-decoration:none;border-radius:8px;font-weight:600}.menu-panel a:hover{background:color-mix(in srgb,var(--a) 10%,transparent)}
+@media (max-width:760px){.menu{display:block}header nav{margin-left:auto}}
+#theme{min-width:2.6rem}.band{background:color-mix(in srgb,var(--a) 5%,transparent)}
+td.si{color:var(--ok);font-weight:700}td.no{color:var(--mut)}
+@media (prefers-reduced-motion:reduce){.js .reveal{opacity:1;transform:none}.orb{animation:none}}
+</style>
+</head>
+<body>
+<a class="sr" href="#inicio">Saltar al contenido</a>
+<header><div class="wrap">
+  <a class="brand" href="#inicio" aria-label="NEXORA, inicio"><img alt="" src="data:image/png;base64,__ICON__"><span>NEXORA</span></a>
+  <nav aria-label="Principal"><a href="#como">Cómo funciona</a><a href="#funciones">Funciones</a><a href="#acceso">Cómo acceder</a><a href="#tecnologia">Tecnología</a><a href="#estado">Estado</a><a href="#faq">Preguntas</a><button class="btn alt sm" id="theme" type="button" aria-label="Cambiar tema: automático" title="Cambiar tema">◐</button><a class="btn sm js-campus" href="__CAMPUS__">Abrir el campus</a></nav>
+  <details class="menu" id="menu"><summary>Menú</summary><div class="menu-panel"><a href="#como">Cómo funciona</a><a href="#funciones">Funciones</a><a href="#acceso">Cómo acceder</a><a href="#tecnologia">Tecnología</a><a href="#estado">Estado</a><a href="#faq">Preguntas</a></div></details>
+</div></header>
+<main id="inicio">
+<div class="wrap">
+  <div class="hero">
+    <div class="orb a" aria-hidden="true"></div><div class="orb b" aria-hidden="true"></div>
+    <div>
+      <p class="eyebrow">Intelligent Learning Ecosystem</p>
+      <h1>Estudia, consulta y practica con un tutor que <em>cita sus fuentes</em></h1>
+      <p class="lead">NEXORA reúne campus, wiki, cursos, juegos y un tutor con IA que responde solo con el contenido del temario. Prueba el campus ahora, sin instalar nada.</p>
+      <div class="badges" aria-label="Características"><span>Sin instalar para probarlo</span><span>Accesible y adaptable</span><span>El tutor cita sus fuentes</span></div>
+      <div class="cta"><a class="btn js-campus" href="__CAMPUS__">Abrir el campus</a><a class="btn alt" href="#acceso">Cómo ejecutarlo con servidor</a></div>
+      <p class="status" id="status" role="status">Modo demostración: sin servidor, tu progreso se guarda solo en este navegador.</p>
+    </div>
+    <div class="mock" role="img" aria-label="Vista previa del campus: panel lateral, portada con anillo de progreso, tarjetas de cursos y una consulta al tutor">
+      <div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="body" aria-hidden="true">
+        <div class="side"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="main">
+          <div class="top"><div><small>Intelligent Learning Ecosystem</small><b>Bienvenida/o a NEXORA</b><small>Continúa donde lo dejaste</small></div><div class="ring"><span>62%</span></div></div>
+          <div class="cards"><div style="--k:#171233"><b>🌿 Unidad 1</b>Ecosistema</div><div style="--k:#7C3AED"><b>🧩 Unidad 2</b>Plataformas</div><div style="--k:#FF6B9D"><b>⚡ Unidad 3</b>Servicios</div></div>
+          <div class="chat"><span class="q">¿Qué es SCORM?</span><span class="r">Es un estándar de empaquetado… <br><small>Origen: Unidad 2 · Contenido</small></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="stats" aria-label="Contenido incluido">
+    <div class="stat"><b>4</b><span>unidades del temario SSCE0145</span></div>
+    <div class="stat"><b>74</b><span>secciones de texto íntegro</span></div>
+    <div class="stat"><b>24</b><span>fichas de wiki</span></div>
+    <div class="stat"><b>3</b><span>roles: alumnado, docente y administración</span></div>
+  </div>
+</div>
+
+<section id="como" aria-labelledby="h-como"><div class="wrap">
+  <h2 id="h-como">Cómo funciona</h2>
+  <p class="sub">De la lectura al progreso medible, en tres pasos.</p>
+  <div class="steps">
+    <article class="step"><h3>Estudia</h3><p>Lee el temario por secciones, repasa con lecciones breves y consulta la wiki cuando un concepto no te quede claro.</p></article>
+    <article class="step"><h3>Pregunta y practica</h3><p>El tutor responde con fragmentos del temario y dice de dónde salen. Los cuestionarios y los juegos refuerzan lo aprendido.</p></article>
+    <article class="step"><h3>Mide y mejora</h3><p>Ves tus puntos y tu avance. El profesorado ve el progreso agregado y ajusta cursos, lecciones y preguntas desde el gestor.</p></article>
+  </div>
+</div></section>
+
+<section id="funciones" class="band" aria-labelledby="h-fun"><div class="wrap">
+  <h2 id="h-fun">Todo el aprendizaje en un solo sitio</h2>
+  <p class="sub">Seis módulos que comparten datos, permisos y un mismo diseño accesible.</p>
+  <div class="grid">
+    <article class="card" style="--k:#2563EB"><span class="ico" aria-hidden="true">🏠</span><h3>Campus</h3><p>Puntos, nivel, anillo de progreso y un botón para continuar donde lo dejaste.</p></article>
+    <article class="card" style="--k:#7C3AED"><span class="ico" aria-hidden="true">📖</span><h3>Wiki</h3><p>Fichas con definición, ejemplo y dato curioso. Buscador, categorías y gestor para docentes.</p></article>
+    <article class="card" style="--k:#0F766E"><span class="ico" aria-hidden="true">🎓</span><h3>Academia</h3><p>Cuatro unidades, lecciones, cuestionarios corregidos por el servidor y el texto íntegro del temario.</p></article>
+    <article class="card" style="--k:#F59E0B"><span class="ico" aria-hidden="true">🎮</span><h3>Juegos</h3><p>Quiz relámpago y memoria para repasar. Los puntos de juego tienen un tope diario.</p></article>
+    <article class="card" style="--k:#FF6B9D"><span class="ico" aria-hidden="true">🤖</span><h3>Tutor IA</h3><p>Busca en el temario y responde citando su origen. Si no lo encuentra, lo dice. Usa Ollama si está disponible.</p></article>
+    <article class="card" style="--k:#06B6D4"><span class="ico" aria-hidden="true">📊</span><h3>Panel docente</h3><p>Progreso y notas del alumnado de forma agregada, para detectar dificultades, y un gestor para crear y editar cursos, lecciones y cuestionarios.</p></article>
+  </div>
+</div></section>
+
+<section id="acceso" aria-labelledby="h-acc"><div class="wrap">
+  <h2 id="h-acc">Cómo acceder a la app</h2>
+  <p class="sub">Tres maneras de usar NEXORA, según lo que necesites.</p>
+  <div class="grid">
+    <article class="card"><span class="ico" aria-hidden="true">🌐</span><h3>1. Desde la web, ahora</h3><p>Abre el campus directamente. Funciona sin servidor.</p><ul><li>Wiki, cursos, temario, juegos y tutor local</li><li>Progreso guardado en este navegador</li><li>Sin cuentas ni panel docente</li></ul><p><a class="btn js-campus" href="__CAMPUS__">Abrir el campus</a></p></article>
+    <article class="card"><span class="ico" aria-hidden="true">💻</span><h3>2. En tu equipo, con servidor</h3><p>Requiere Python 3.9 o superior. Activa cuentas, roles, recuperación de contraseña, panel docente, gestor de wiki y tutor con Ollama opcional.</p><p class="lbl">Windows</p><div class="copy"><pre><code>lanzar.bat</code></pre><button class="btn alt sm" type="button" data-copy="lanzar.bat" aria-label="Copiar el comando de Windows">Copiar</button></div>
+<p class="lbl">Linux / macOS</p><div class="copy"><pre><code>./lanzar.sh</code></pre><button class="btn alt sm" type="button" data-copy="./lanzar.sh" aria-label="Copiar el comando de Linux y macOS">Copiar</button></div><p class="copied" id="copied" role="status"></p><p>Se abre esta misma página; el botón «Abrir el campus» entra con cuenta.</p></article>
+    <article class="card"><span class="ico" aria-hidden="true">🚀</span><h3>3. Publicarlo tú</h3><p>Sube el repositorio a un alojamiento estático (por ejemplo GitHub Pages): esta página será la portada y el campus funcionará en modo demostración.</p><p>Para cuentas y panel docente hace falta ejecutar el servidor.</p><!--DOCS--><p><a href="doc/12-publicar-en-la-web.md">Guía de publicación</a></p><!--/DOCS--></article>
+  </div>
+</div></section>
+
+<section id="comparar" class="band" aria-labelledby="h-cmp"><div class="wrap">
+  <h2 id="h-cmp">Qué cambia según cómo lo uses</h2>
+  <p class="sub">El modo web sirve para probar; el servidor añade cuentas y herramientas para el profesorado.</p>
+  <div class="tbl"><table><thead><tr><th scope="col">Función</th><th scope="col">Desde la web</th><th scope="col">Con servidor</th></tr></thead><tbody>
+    <tr><th scope="row">Wiki, cursos, temario, juegos</th><td class="si">Sí</td><td class="si">Sí</td></tr>
+    <tr><th scope="row">Tutor con búsqueda en el temario</th><td class="si">Sí, local</td><td class="si">Sí, y con Ollama opcional</td></tr>
+    <tr><th scope="row">Dónde se guarda el progreso</th><td>En tu navegador</td><td>En la base de datos del servidor</td></tr>
+    <tr><th scope="row">Cuentas, roles y recuperación de contraseña</th><td class="no">No</td><td class="si">Sí</td></tr>
+    <tr><th scope="row">Cuestionarios corregidos por el servidor</th><td class="no">No</td><td class="si">Sí</td></tr>
+    <tr><th scope="row">Panel docente y gestor de cursos y wiki</th><td class="no">No</td><td class="si">Sí</td></tr>
+    <tr><th scope="row">Importar y exportar cursos</th><td class="no">No</td><td class="si">Sí</td></tr>
+  </tbody></table></div>
+</div></section>
+
+<section id="tecnologia" aria-labelledby="h-tec"><div class="wrap">
+  <h2 id="h-tec">Arquitectura pensada para crecer</h2>
+  <p class="sub">El campus solo conoce una API REST. Hoy la atiende un simulador; el destino es Oracle.</p>
+  <div class="flow" aria-label="Flujo de arquitectura"><span>Campus (HTML · CSS · JS)</span><i aria-hidden="true">→</i><span>API REST /api</span><i aria-hidden="true">→</i><span>Simulador Python + SQLite <small>(hoy)</small></span><i aria-hidden="true">⇢</i><span>Oracle · PL/SQL · ORDS · APEX <small>(objetivo)</small></span></div>
+  <div class="grid">
+    <article class="card plain"><h3>Seguridad</h3><ul><li>Contraseñas con PBKDF2 y sesiones revocables</li><li>Permisos por rol comprobados en el servidor</li><li>Los cuestionarios los corrige el servidor</li><li>Los cursos en borrador no llegan al alumnado ni al tutor</li><li>Exportación y eliminación de tus datos</li></ul></article>
+    <article class="card plain"><h3>Accesibilidad</h3><ul><li>Navegación por teclado y foco visible</li><li>Texto ajustable, tema oscuro y alto contraste</li><li>Modo concentración y reducción de movimiento</li><li>Aún sin auditoría WCAG ni pruebas con lectores de pantalla</li></ul></article>
+    <article class="card plain"><h3>IA con control</h3><ul><li>Solo responde con el contenido recuperado</li><li>Cita siempre el origen</li><li>Ningún agente cambia notas ni matrículas</li><li>De tus preguntas solo se guarda su longitud</li></ul></article>
+  </div>
+</div></section>
+
+<section id="estado" aria-labelledby="h-est"><div class="wrap">
+  <h2 id="h-est">Estado del proyecto</h2>
+  <p class="sub">Un prototipo funcional, con lo que está hecho y lo que no.</p>
+  <div class="tbl"><table><thead><tr><th scope="col">Área</th><th scope="col">Estado</th></tr></thead><tbody>
+    <tr><th scope="row">Campus, wiki, academia, gestor de cursos, tutor, cuentas y roles</th><td><span class="tag ok">Funciona</span></td></tr>
+    <tr><th scope="row">Juegos y analítica del profesorado</th><td><span class="tag mid">Parcial</span></td></tr>
+    <tr><th scope="row">Esquema Oracle y paquetes PL/SQL</th><td><span class="tag mid">Escritos, sin validar en Oracle</span></td></tr>
+    <tr><th scope="row">Aplicación Oracle APEX, SCORM, xAPI, LTI</th><td><span class="tag no">Pendiente</span></td></tr>
+  </tbody></table></div>
+  <p class="notice"><strong>Prototipo.</strong> No lo uses todavía con datos personales reales: faltan HTTPS, correo real, copias de seguridad y una revisión de seguridad y accesibilidad externas. El temario procede del material SSCE0145; confirma sus derechos de uso antes de publicarlo.</p>
+</div></section>
+<section id="faq" class="band" aria-labelledby="h-faq"><div class="wrap">
+  <h2 id="h-faq">Preguntas frecuentes</h2>
+  <details class="faq"><summary>¿Puedo usarlo ya con mi alumnado?</summary><p>Todavía no con datos personales reales. Es un prototipo: faltan HTTPS, correo real, copias de seguridad y revisiones externas de seguridad y accesibilidad. Sí puedes probarlo, enseñarlo y trabajar con contenido de prueba.</p></details>
+  <details class="faq"><summary>¿Necesito instalar algo?</summary><p>Para probarlo en la web, no. Para ejecutar el servidor en tu equipo necesitas Python 3.9 o superior; no hace falta instalar nada más.</p></details>
+  <details class="faq"><summary>¿Dónde se guarda mi progreso?</summary><p>En modo web, en tu propio navegador: si borras los datos del sitio, se pierde. Con servidor, en su base de datos, ligado a tu cuenta.</p></details>
+  <details class="faq"><summary>¿El tutor usa inteligencia artificial generativa?</summary><p>Sin Ollama responde con el fragmento más relevante del temario y su origen. Con Ollama en tu equipo, genera la respuesta usando solo ese contexto, sin enviar nada a servicios externos. Si no encuentra la respuesta en el temario, lo dice.</p></details>
+  <details class="faq"><summary>¿Puedo cambiar los contenidos?</summary><p>Con servidor, sí: cursos, lecciones, preguntas y wiki se editan desde el campus, y los cursos se pueden importar y exportar en JSON. También se edita el texto de las unidades (el temario), y el tutor lo reindexa al guardar.</p></details>
+  <details class="faq"><summary>¿Puedo publicar el temario en internet?</summary><p>Solo si tienes derecho a hacerlo. El material SSCE0145 lleva la marca de su editor; confirma la licencia antes de publicarlo abiertamente.</p></details>
+</div></section>
+</main>
+<footer><div class="wrap">
+  <div><strong>NEXORA</strong> · Intelligent Learning Ecosystem · versión __VERSION__ (prototipo)</div>
+  <!--DOCS--><div><a href="doc/00-resumen-ejecutivo.md">Resumen ejecutivo</a><a href="doc/README.md">Documentación</a><a href="doc/04-api.md">API</a><a href="doc/10-usuarios.md">Usuarios y roles</a></div><!--/DOCS-->
+  <div>NEX (conexión) + ORA (conocimiento, origen, inteligencia).</div>
+</div></footer>
+<script>
+(function(){
+  var meta="__CAMPUS__",st=document.getElementById("status"),root=document.documentElement;
+  function setCampus(h){document.querySelectorAll(".js-campus").forEach(function(a){a.setAttribute("href",h)})}
+  setCampus(meta);
+  try{fetch("/api/health",{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(h){
+    if(h&&h.ok){setCampus("/campus");st.classList.add("on");st.textContent="Servidor NEXORA activo: entra al campus con tu cuenta"+(h.ollama?" · IA local: "+h.ollama:" · tutor en modo extractivo")+"."}
+  }).catch(function(){})}catch(e){}
+  // tema: automático -> claro -> oscuro
+  var modes=["auto","light","dark"],names={auto:"automático",light:"claro",dark:"oscuro"},btn=document.getElementById("theme"),cur="auto";
+  try{cur=localStorage.getItem("nx-landing-theme")||"auto"}catch(e){}
+  function apply(m){cur=m;if(m==="auto")root.removeAttribute("data-theme");else root.setAttribute("data-theme",m);
+    btn.setAttribute("aria-label","Cambiar tema: "+names[m]);btn.title="Tema "+names[m]+" (pulsa para cambiar)";btn.textContent=m==="dark"?"☾":m==="light"?"☀":"◐";
+    try{localStorage.setItem("nx-landing-theme",m)}catch(e){}}
+  if(modes.indexOf(cur)<0)cur="auto";apply(cur);
+  btn.addEventListener("click",function(){apply(modes[(modes.indexOf(cur)+1)%3])});
+  // menú móvil: se cierra al elegir una sección
+  var menu=document.getElementById("menu");menu.addEventListener("click",function(e){if(e.target.tagName==="A")menu.removeAttribute("open")});
+  // copiar comandos
+  var out=document.getElementById("copied");
+  document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){
+    var t=b.getAttribute("data-copy");function ok(){out.textContent="Copiado: "+t}
+    function fb(){var a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.position="fixed";a.style.opacity="0";document.body.appendChild(a);a.select();try{document.execCommand("copy");ok()}catch(e){out.textContent="No se pudo copiar; selecciónalo a mano: "+t}document.body.removeChild(a)}
+    if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(ok,fb)}else fb()})});
+  // aparición al desplazarse (solo si hay IntersectionObserver)
+  try{if("IntersectionObserver" in window){var els=document.querySelectorAll(".card,.stat,.step,.mock,.faq");
+    var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}})},{rootMargin:"0px 0px -8% 0px"});
+    els.forEach(function(e){e.classList.add("reveal");io.observe(e)})}}catch(e){}
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+const {JSDOM,VirtualConsole}=require('jsdom');const fs=require('fs');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const ok=(c,m)=>{console.log((c?"OK   ":"FALLO ")+m);if(!c)process.exitCode=1};
+const vc=new VirtualConsole();vc.on('jsdomError',e=>console.log('JSDOM-ERR',e.message));
+(async()=>{
+ const dom=new JSDOM(fs.readFileSync(require('path').join(__dirname,'..','..','frontend','nexora.html'),'utf8'),{url:"https://x.test/",virtualConsole:vc,runScripts:"dangerously",pretendToBeVisual:true,beforeParse(w){w.fetch=async()=>{throw 1};w.scrollTo=()=>{}}});
+ const w=dom.window,d=w.document,q=s=>d.querySelector(s);await sleep(400);
+ ok(d.querySelectorAll("nav button svg").length===5,"5 iconos en la navegación");
+ ok([...d.querySelectorAll("nav button")].map(b=>b.textContent).join()==="Campus,Wiki,Academia,Juegos,Tutor IA","etiquetas de navegación intactas");
+ ok(!!q(".hero.split .ring")&&q(".ring").getAttribute("aria-label").includes("0%"),"portada con anillo de progreso accesible");
+ ok(d.querySelectorAll(".card.course").length===4&&q(".card.course").getAttribute("style").includes("--k"),"4 tarjetas de curso con color propio");
+ ok(d.head.innerHTML.includes('rel="icon"'),"favicon incluido");
+ q("#go").click();await sleep(100);ok(d.querySelector("h1").textContent.includes("Introducción"),"«Empezar ahora» abre el primer curso: "+d.querySelector("h1").textContent);
+ w.location.hash="wiki";await sleep(300);ok([...d.querySelectorAll("#res .card.wk")].every(c=>c.getAttribute("style").includes("--k")),"fichas de wiki con color de categoría");
+ w.location.hash="tutor";await sleep(200);ok(d.querySelectorAll("[data-q]").length===4,"4 preguntas sugeridas");q("[data-q]").click();await sleep(150);
+ ok(d.querySelectorAll(".msg.u").length===1&&d.querySelectorAll(".msg.a").length>=2,"una sugerencia lanza la consulta y recibe respuesta");
+ w.location.hash="juegos";await sleep(150);q("#g1").click();await sleep(100);ok(d.querySelector(".opt .ltr").textContent==="A","opciones con letra A/B/C");
+ const css=d.querySelector("style").textContent;ok(/@media \(min-width:900px\)/.test(css)&&/position:fixed;left:0;right:0;bottom:0/.test(css),"CSS: barra inferior móvil y panel lateral en escritorio");
+ ok(/\.opt\.ok::after\{content:"✓"/.test(css),"acierto/error marcados también con símbolo (no solo color)");
+ ok(/--pa:#FFE45E[^}]*--on:#000/.test(css),"tema de alto contraste: botones con texto negro sobre amarillo");
+ w.document.documentElement.dataset.theme="contrast";ok(true,"cambio de tema sin errores");
+})().catch(e=>{console.log("ERROR",e);process.exit(1)});

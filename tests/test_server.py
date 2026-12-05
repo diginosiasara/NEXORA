@@ -39,7 +39,7 @@ class T(unittest.TestCase):
         self.assertEqual(a("/api/lesson/complete", {"key": "L1"})["pts"], 10)
         self.assertEqual(a("/api/lesson/complete", {"key": "L1"})["pts"], 10)
         self.assertEqual(a("/api/lesson/complete", {"key": "x"})["_status"], 400)
-        self.assertEqual(a("/api/section/read", {"key": "1:2"})["pts"], 12)
+        self.assertEqual(a("/api/section/read", {"key": "S3"})["pts"], 12)
         good = [q["answer"] for q in quiz(1)]
         r = a("/api/quiz/submit", {"course": "c1", "answers": good}); self.assertEqual((r["pts"], r["result"]["gain"], r["result"]["passed"]), (27, 15, True))
         self.assertEqual(a("/api/quiz/submit", {"course": "c1", "answers": good})["pts"], 27)          # repetir no suma
@@ -212,6 +212,67 @@ class T(unittest.TestCase):
             r = al("/api/chat", {"question": "¿Qué es el modelo Kirkpatrick?"}); self.assertFalse(any(x.startswith("Unidad 4") for x in r["sources"]))
         finally: t("/api/course/save", {**datos, "status": "PUBLISHED"})
         self.assertTrue([h for h in al("/api/search?q=Kirkpatrick") if h["ref"].startswith("Unidad 4")])                    # al publicar vuelve
+    def test_import_export(self):
+        t, al = self.cli(), self.cli(); t("/api/auth/login", {"username": "profe", "password": "profe-pass-1"}); al("/api/auth/register", {"username": "alu_ie", "password": "clave-larga-14", "full_name": "Alu Ie"})
+        self.assertEqual(al("/api/course/export?id=1")["_status"], 403); self.assertEqual(self.cli()("/api/course/export?id=1")["_status"], 401)
+        self.assertEqual(al("/api/course/import", {"data": {}})["_status"], 403)
+        self.assertEqual(t("/api/course/export?id=999")["_status"], 404); self.assertEqual(t("/api/course/export?id=x")["_status"], 400)
+        ex = t("/api/course/export?id=1"); self.assertEqual((ex["nexora_course"], len(ex["lessons"]), len(ex["questions"])), (1, 3, 3))
+        antes = len(t("/api/courses")); r = t("/api/course/import", {"data": ex}); self.assertEqual((r["lessons"], r["questions"]), (3, 3))
+        nuevo = next(c for c in t("/api/courses") if c["course_id"] == r["course_id"])
+        self.assertEqual((nuevo["status"], nuevo["title"], [l["title"] for l in nuevo["lessons"]]), ("DRAFT", ex["title"], [l["title"] for l in ex["lessons"]]))   # siempre borrador y ordenado
+        self.assertEqual(len(t("/api/courses")), antes + 1); self.assertEqual(len(al("/api/courses")), antes)                                                # el alumnado no lo ve
+        self.assertEqual(t("/api/course/export?id=%d" % r["course_id"])["questions"], ex["questions"])                                                      # ida y vuelta idéntica
+        malos = [({"title": "x"}, "nexora_course"), ({**ex, "title": "ab"}, "Título"), ({**ex, "color": "rojo"}, "Color"), ({**ex, "lessons": [{**ex["lessons"][0], "title": "a"}]}, "Lección 1"),
+                 ({**ex, "questions": [{**ex["questions"][0], "answer": 9}]}, "Pregunta 1"), ({**ex, "questions": [{**ex["questions"][0], "options": ["una"]}]}, "Pregunta 1"),
+                 ({**ex, "lessons": [ex["lessons"][0]] * 51}, "Demasiadas"), ({**ex, "lessons": ["texto"]}, "Lección 1")]
+        total = len(t("/api/courses"))
+        for body, msg in malos:
+            r2 = t("/api/course/import", {"data": body}); self.assertEqual(r2["_status"], 400); self.assertIn(msg, r2["error"])
+        self.assertEqual(len(t("/api/courses")), total)                                             # una importación inválida no deja nada a medias
+        t("/api/course/delete", {"course_id": r["course_id"]})
+    def test_temario_editable(self):
+        t, al = self.cli(), self.cli(); t("/api/auth/login", {"username": "profe", "password": "profe-pass-1"}); al("/api/auth/register", {"username": "alu_tem", "password": "clave-larga-15", "full_name": "Alu Tem"})
+        pub = self.cli()("/api/units"); self.assertEqual([len(pub[k]) for k in ("c1", "c2", "c3", "c4")], [23, 19, 16, 16]); self.assertTrue(all(s["md"] and s["id"] for s in pub["c1"]))
+        self.assertEqual(al("/api/section/save", {"course_id": 1, "title": "Nueva", "content": "x" * 20})["_status"], 403); self.assertEqual(self.cli()("/api/section/delete", {"section_id": 1})["_status"], 401)
+        cid = t("/api/course/save", {"title": "Curso con temario", "description": "", "emoji": "📘", "color": "#0F766E", "status": "DRAFT"})["course_id"]
+        self.assertNotIn(f"c{cid}", al("/api/units")); self.assertEqual(t("/api/units")[f"c{cid}"], [])                   # el borrador solo lo ven docentes
+        for body in ({"title": "ab", "content": "x" * 20}, {"title": "Título", "content": "corto"}, {"title": "Título", "content": "x" * 100_001}):
+            self.assertEqual(t("/api/section/save", {"course_id": cid, **body})["_status"], 400)
+        self.assertEqual(t("/api/section/save", {"course_id": 999, "title": "Título", "content": "x" * 20})["_status"], 404)
+        s1 = t("/api/section/save", {"course_id": cid, "title": "Primera sección", "content": "La palabra zxqwunico aparece solo aquí.\n\n- una viñeta\n\n" + "Relleno. " * 30})["section_id"]
+        s2 = t("/api/section/save", {"course_id": cid, "title": "Segunda sección", "content": "Contenido de la segunda sección, suficientemente largo."})["section_id"]
+        self.assertEqual([s["title"] for s in t("/api/units")[f"c{cid}"]], ["Primera sección", "Segunda sección"])
+        self.assertEqual(t("/api/section/save", {"course_id": 1, "section_id": s1, "title": "Ajena", "content": "x" * 20})["_status"], 404)      # no se edita en otro curso
+        self.assertEqual(al("/api/section/read", {"key": f"S{s1}"})["_status"], 400)                                                                # borrador: no se lee
+        self.assertEqual(al("/api/section/read", {"key": "1:2"})["_status"], 400)                                                                   # clave antigua ya no vale
+        self.assertEqual([h for h in al("/api/search?q=zxqwunico")], [])                                                                            # borrador: el tutor no lo cita
+        curso = {"title": "Curso con temario", "description": "", "emoji": "📘", "color": "#0F766E"}
+        t("/api/course/save", {**curso, "course_id": cid, "status": "PUBLISHED"})
+        hit = al("/api/search?q=zxqwunico"); self.assertTrue(hit and hit[0]["ref"] == f"Unidad {cid} · Primera sección")                          # entra en el índice del tutor
+        r = al("/api/section/read", {"key": f"S{s1}"}); self.assertGreaterEqual(r["pts"], 2); self.assertIn(f"S{s1}", r["read"])
+        t("/api/section/save", {"course_id": cid, "section_id": s1, "title": "Primera (editada)", "content": "Ahora dice qwertyuniq y ya no la otra palabra.\n\n" + "Relleno. " * 30})
+        self.assertEqual(al("/api/search?q=zxqwunico"), []); self.assertEqual(al("/api/search?q=qwertyuniq")[0]["ref"], f"Unidad {cid} · Primera (editada)")   # reindexado al editar
+        t("/api/section/move", {"section_id": s2, "dir": -1}); self.assertEqual([s["title"] for s in t("/api/units")[f"c{cid}"]], ["Segunda sección", "Primera (editada)"])
+        self.assertEqual(t("/api/section/move", {"section_id": s2, "dir": 3})["_status"], 400)
+        t("/api/section/delete", {"section_id": s1}); self.assertEqual(al("/api/search?q=qwertyuniq"), []); self.assertNotIn(f"S{s1}", al("/api/state")["read"])
+        self.assertEqual(t("/api/section/delete", {"section_id": s1})["_status"], 404)
+        t("/api/course/delete", {"course_id": cid}); self.assertNotIn(f"c{cid}", t("/api/units"))
+        ad = self.cli(); ad("/api/auth/login", {"username": "admin", "password": "admin-pass-1"}); self.assertTrue({"SECTION_SAVE", "SECTION_MOVE", "SECTION_DELETE"} <= {x["action"] for x in ad("/api/admin/stats")["audit"]})
+    def test_migration_temario(self):
+        # una base v0.13 (fragmentos sin section_id y lecturas 'unidad:posición') se migra sin perder nada
+        code = ("import os,sys;sys.path.insert(0,r'%s');import nexora_server as ns;ns.init_db(True);c=ns.conn();"
+                "c.execute('alter table nx_knowledge_chunks drop column section_id');c.execute(\"insert into nx_users(username,full_name) values ('viejo','Viejo')\");"
+                "c.execute(\"insert into nx_section_reads(user_id,section_key) values (1,'2:3')\");c.execute(\"insert into nx_section_reads(user_id,section_key) values (1,'9:9')\");c.commit();c.close();"
+                "ns.init_db();c=ns.conn();sid=c.execute('select section_id from nx_unit_sections where course_id=2 and sort_order=4').fetchone()[0];"
+                "print(c.execute(\"select count(*) from nx_knowledge_chunks where source_type='UNIT' and section_id is null\").fetchone()[0],"
+                "c.execute(\"select count(*) from nx_knowledge_chunks where source_type='UNIT' and section_id=?\",(sid,)).fetchone()[0]>0,"
+                "sorted(r[0] for r in c.execute('select section_key from nx_section_reads')),sid)") % os.path.join(os.path.dirname(__file__), "..", "server")
+        env = {**os.environ, "NEXORA_DB": os.path.join(tempfile.mkdtemp(), "m2.db"), "NEXORA_QUIET": "1"}
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env); self.assertEqual(out.stderr.strip(), "", out.stderr)
+        sin, enlazado, claves, sid = out.stdout.split(None, 3)[0], out.stdout.split()[1], out.stdout.strip().split(" ", 2)[2], None
+        self.assertEqual((sin, enlazado), ("0", "True"))                                   # todos los fragmentos de unidad quedan enlazados a su sección
+        self.assertTrue(claves.startswith("['9:9', 'S") and claves.split(", ")[1].startswith("'S"), claves)   # '2:3' -> 'S<id>'; la clave huérfana '9:9' se conserva
     def test_wiki_cms(self):
         t, al = self.cli(), self.cli()
         t("/api/auth/login", {"username": "profe", "password": "profe-pass-1"})

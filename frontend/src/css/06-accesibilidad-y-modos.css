@@ -1,0 +1,5 @@
+.focus .hero{background:var(--card);color:var(--ink);border:1px solid var(--line)}.focus .hero p{color:var(--mut)}.focus .ring{display:none}.focus .grid{grid-template-columns:1fr}.focus main>*{animation:none}
+.nomotion *{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+:root[data-theme="contrast"] .hero{background:#000;border:2px solid #fff}:root[data-theme="contrast"] .btn.light{background:#FFE45E;color:#000}
+.sr{position:absolute;left:-9999px}[hidden]{display:none!important}
